@@ -1,4 +1,4 @@
-# Mjalnor'MV1.17 — Engineering & Architecture Overview
+# MJOLNIR Mk.VIII — Engineering & Architecture Overview
 
 This document explains *how the suit works* in the simulator: the three operating
 modes, the layered architecture, every subsystem, and the physics that ties them
@@ -8,7 +8,14 @@ The model is a **single-file build**: [flysuit.py](flysuit.py) (~18,400 lines)
 contains the simulator core (specs, systems, physics, renderer, tests) *and*
 the 16 detailed component showcases with 3D meshes, math proof, and true-scale
 specifications (integrated from the former showcase.py, which remains only as
-a compatibility re-export shim). The code is organized top-to-bottom as:
+a compatibility re-export shim) **plus 11 operational capability dossiers**
+(`CAP_SYS_ITEMS`) — the SYSTEMS tab's CAPABILITIES section documents what the
+suit *does*, not just what it's made of: jump assist, the DefenseAI martial
+reflex state machine, auto-aim fire control with threat-priority scoring and
+neural-trigger auto-fire, the Spider-Sense brace reflex, stealth/evasive
+signature management, maglev anchoring, grapple, dive/space sealed modes, the
+emergency suite, active defenses, and the VERA 3.0 AI co-pilot — each with its
+operational code path and live telemetry. The code is organized top-to-bottom as:
 **`DIMS`** (the SI/mm specification — the single source of truth, 303 keys) →
 **`PART_DB`** (rich per-part metadata: blueprint, build details, connectors,
 materials, performance, sub-components) → **`ENVIRONMENTS`/`WEATHER_TYPES`**
@@ -18,12 +25,12 @@ tick) → **`SuitPhysics`** (6-DOF integrator) → **renderers / HUD** → **`Ap
 The suit's visual design is **smooth and aerodynamic** with a sealed, continuous
 armor skin. The torso and limbs use smooth elliptical cross-section primitives
 (`_smooth_torso`, `_smooth_limb`) with high segment counts (24 torso, 20 limbs)
-for a form-fitting, contoured surface. The four armor layers use **accumulative
+for a form-fitting, contoured surface. The armor layers use **accumulative
 stacking** — every layer shares one base profile and sits exactly its
 cumulative thickness above the pilot body (0.8 mm sensor skin → +2.4 mm DEA-STF
-muscle → +0.05 mm Faraday mesh → +1.2 mm auxetic → +2.5 mm armor = ~7.5 mm
-total standoff, verified by self-test), so the suit is ultra-slim with no dead
-air between layers. Major armor panels (chest, back, abdomen) are
+muscle → +0.05 mm Faraday mesh → +1.2 mm auxetic → +4.5 mm accumulative
+shell chain = ~9.5 mm total standoff, verified by self-test), so the suit
+stays slim with no dead air between layers. Major armor panels (chest, back, abdomen) are
 **_conformal_plate** grids wrapped onto the shell surface rather than flat
 slabs. Recessed panel-line grooves, subtle color variation between sections,
 shoulder pauldrons, bicep/tricep contour panels, thigh/shin detail plates,
@@ -145,9 +152,9 @@ pressure, not just mix fraction.
 
 ## Layered armor architecture
 
-Four concentric layers, **7.5 mm total** (6.9 mm materials + 0.6 mm gaps), each
-a real material with real properties. A 0.05 mm Faraday mesh is embedded within
-the middle layer. All layers use smooth elliptical cross-sections with high
+The wearable stack totals **9.5 mm** (8.9 mm materials + 0.6 mm gaps/gaskets) —
+kept thin by *ordering*, not bulk. A 0.05 mm Faraday mesh is embedded within
+the muscle layer. All layers use smooth elliptical cross-sections with high
 segment counts for a sealed, form-fitting armor skin. All back-mounted components
 (battery, fusion cell, water tank, AI processor, fuel pumps, fuel lines) are
 conformal flush-mounted panels within the 1-inch (25.4 mm) profile. The outer
@@ -155,21 +162,62 @@ shell features flush detail panels (bicep, tricep, forearm, thigh, shin), pronou
 pauldrons, smooth joint covers at shoulders and hips, and recessed panel-line
 grooves between armor sections with subtle color variation.
 
+**Donning order (inside → out):**
+
 | Layer | Thickness | Material | Function |
 |---|---|---|---|
-| Inner | 0.8 mm | spandex-nylon sensor suit | EEG/EMG sensing, comfort |
-| Middle | 2.4 mm | tripled DEA + STF muscle fibers | strength (15×), impact stiffening |
-| Intermediate | 1.2 mm | foam-filled auxetic metamaterial | energy densification |
-| Outer | 2.5 mm | graphene-UHMWPE panels (NIJ IV+) | ballistic + thermal + laser |
+| Inner (L1) | 0.8 mm | spandex-nylon sensor suit | EEG/EMG sensing, comfort, thermal |
+| Faraday (L2) | 0.05 mm | Cu-Ni weave (embedded) | EMP/EMI shielding + 48 V bus |
+| Middle (L3) | 2.4 mm | tripled DEA + STF muscle fibers | strength (15×), STF stiffening in <20 ms |
+| Intermediate (L4) | 1.2 mm | foam-filled auxetic metamaterial | lateral energy distribution (Poisson −0.75) |
+| Outer (L5) | 4.5 mm | accumulative shell chain (below) | ballistic + thermal + laser + signature |
+
+**The outer shell is itself a chain, not a plate** (Submarine/RTP2-style
+accumulative stacking — threats enter at #1 and are handed down-chain
+progressively weakened):
+
+| # | Ply | Thick | Role |
+|---|---|---|---|
+| 1 | NiP + graphene NP coating | 0.05 mm | SHIELD — passivation + low-e signature |
+| 2 | RAM ferrite-CNT ply | 0.10 mm | SHIELD — radar echo killed before it reflects (evasive detection) |
+| 3 | Alumina-aerogel strike face | 0.50 mm | BLUNT — shatters the penetrator tip |
+| 4 | SiC tile matrix | 0.40 mm | ERODE — mushrooms the blunted core |
+| 5 | Graphene-UHMWPE composite | 2.0 mm | CATCH — main plastic-work member (NIJ IV+) |
+| 6 | Alumina-foam crush zone | 0.80 mm | CRUSH — densifies, eats fragment energy |
+| 7 | Auxetic REC-Star lattice | 1.2 mm | DISTRIBUTE — point hit → panel-wide strain |
+| 8 | STF interlayers (in DEA) | 2.4 mm | STIFFEN — rigid in <20 ms under shear |
+| 9 | DEA muscle backing | 3×0.8 mm | BACK — reaction-plate spring |
+| 10 | Aramid spall liner | 0.40 mm | SPALL — catches inner-face fragments |
 
 **Impact model (real ballistic limit).** A peak contact pressure propagates
-through the stack layer-by-layer: each layer defeats pressure up to a *stopping
-capacity* derived from its material (plastic work / densification), and any excess
-penetrates while a small back-face-coupling fraction of the stopped pressure still
-transmits. The three layers sum to ~750 k PSI, so the suit **fully arrests up to a
-.50 BMG (~600 k PSI)** and is progressively **overmatched by 20 mm+ autocannon**.
-STF shear-stickening and armor integrity feed back into the layer capacities, so
-absorption genuinely varies with threat, damage, and state — see `--impact-test`.
+through the stack ply-by-ply in threat order: each ply defeats pressure up to a
+*stopping capacity* derived from its material (plastic work / densification),
+and any excess penetrates while a small back-face-coupling fraction of the
+stopped pressure still transmits. The seven modeled plies sum to ~950 k PSI of
+defeat capacity (~1.02 M with STF stiffening), so the suit **fully arrests up to
+a .50 BMG (~600 k PSI) in the hard plies alone** and is progressively
+**overmatched by 20 mm+ autocannon**. STF shear-stiffening and armor integrity
+feed back into the ply capacities, so absorption genuinely varies with threat,
+damage, and state — see `--impact-test`.
+
+**Blunt-strike model (warhammer-class).** A swung hammer is a different
+problem: quasi-static force + conserved momentum (J = F·t), not point pressure.
+`strike_breakdown()` propagates the force through per-ply load cones (each ply
+widens the loaded area), gates crush work on a 20 %-of-capacity onset (below it
+the stack transmits elastically), and applies the **Spider-Sense auto-brace**:
+when the suit sees the strike coming (`auto_aim.dodge_recommended` /
+`defense.active`), the MR dampers slam all 20 joints shut, the STF spikes
+rigid, the forearm shield adds a second strut branch, the stance turns ~30° to
+take the blow *glancing*, the energy-shield discharge soaks a bounded slice,
+and the clutch pods counter-vector for the contact window — the locked frame
+becomes a strut routing ≤85 % of the impulse **into the ground** (≤90 % when
+the maglev boots are anchored to a ferromagnetic deck). Result at the reference
+Jiralhanae warhammer (120 kN, 200 cm², 0.1 s): shell **INTACT**, unbraced
+67 g / 66 m/s thrown (survives), **braced ≈11 g — NEUTRALIZED** (≈6 g
+anchored). A 2× chieftain-class blow HOLDS braced (≈22 g) and is neutralized
+anchored; a 5× siege blow (600 kN) degrades gracefully — 342 g FATAL surprised,
+55 g braced (thrown, survives), **32 g braced+anchored — HOLDS**. Momentum is
+never deleted — it is redirected.
 
 ---
 

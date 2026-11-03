@@ -2,16 +2,20 @@
 # -*- coding: utf-8 -*-
 """
 ================================================================================
- FLYSUIT :: Mjalnor'MV1.17 -- Hybrid Combat / Space / Undersea / Flight Suit
+ MJOLNIR Mk.VIII :: ASSAULT ARMOUR -- Hybrid Combat/Space/Undersea/Flight Suit
 ================================================================================
 
 A complete, single-file, standalone interactive 3D model + physics study of the
-Mjalnor'MV1.17 hybrid exoskeleton suit described in Projectgoal.md:
+MJOLNIR Mark VIII powered assault armour: the full flysuit feature set of the
+MJOLNIR Mk.VIII programme integrated into a Master Chief-class Mjolnir
+silhouette, purpose-fitted to a 6ft4in-6ft4.5in Spartan pilot:
 
-  - One-size-fits-all telescoping CFRP frame (optimized for 6ft2in-6ft10in,
-    subfits down to 5ft0in; 65-420 lb pilot)
-  - 4-layer armor: inner sensor suit / tripled DEA-STF muscle / auxetic
-    metamaterial / graphene-UHMWPE outer panels
+  - Purpose-fitted telescoping CFRP frame (rated band 6ft2in-6ft5in,
+    design centre 6ft4.25in; 176-330 lb Spartan-class pilot)
+  - Accumulative armor chain (Submarine-style stacking): signature ply /
+    ceramic strike face / SiC tiles / graphene-UHMWPE catch / crush zone /
+    auxetic distributor / DEA-STF muscle / aramid spall liner over the
+    inner sensor suit -- 9.5 mm total, ~1.0M PSI chain defeat
   - 72 RMF plasma-clutch pods for all-medium flight (Main.py Gman's-117 drive:
     ion-drag in any atmosphere, magnetic sail in space plasma, water jet in vacuum)
   - Compact deployable gliding wings (12:1 L/D, 22 sq ft, clutch-assisted)
@@ -54,10 +58,12 @@ Dependencies:  python3 -m pip install pygame numpy
 --------------------------------------------------------------------------------
 CONTROLS
 --------------------------------------------------------------------------------
-  TAB ................... switch MODEL <-> FLIGHT <-> LAYERS
-  MODEL:  mouse orbit / wheel zoom / R-M drag pan / 1-3 view presets
-          L labels ; K auto-rotate ; E exploded ; X section ; ,/. isolate parts
-          U part browser ; B blueprint ; 0 overview ; S showcase + [/] cycle
+  TAB ................... cycle top-bar tabs (or click them)
+  TABS: MODEL component dossier ; LAYERS wearable stack ; ARMOR ply makeup
+        SYSTEMS showcases ; BLUEPRINT assembly ; OVERVIEW spec sheet ; FLIGHT sim
+  MODEL/LAYERS:  mouse orbit ; R-M drag pan ; wheel zoom ; click select
+          L labels ; K auto-rotate ; E exploded ; X section ; ,/. isolate
+          R reset view ; O export OBJ ; H help ; F1 instructions
   FLIGHT: UP/DOWN throttle ; W/S pitch ; A/D roll ; L/R arrows yaw
           IJKL thrust vector ; F6 pitch invert ; 6 wings
           SPACE max+afterburner ; C cut throttle ; V cruise 30%
@@ -68,8 +74,9 @@ CONTROLS
           F7/F8 drones launch/recall ; F9 countermeasures ; F10 energy shield
           F11 tactical shield ; F12 stun ; ScrollLock beacon ; Pause maglev
           8 chase cam ; 9 FPS ; H heat overlay ; [/] environment
-  LAYERS: 1-4 toggle layers ; E exploded ; [/] cycle layer focus
-  ANY:    H help ; I info ; P pause ; O export OBJ ; ESC/Q quit
+  SUIT:   F2-F6 stealth/vision/grapple/winch/chute ; F7-F12 drones/flare/
+          shields/stun ; ScrollLock beacon ; Pause maglev ; 4/5 damage+EMP test
+  ANY:    H help ; F1 instructions ; P pause ; ESC/Q quit
 ================================================================================
 """
 
@@ -79,6 +86,7 @@ import math
 import random
 import argparse
 import warnings
+from itertools import repeat
 
 warnings.filterwarnings("ignore")
 os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
@@ -98,44 +106,45 @@ except Exception:
 MM = 0.001
 
 DIMS = {
-    # --- Pilot sizing range (one-size-fits-all telescoping) ---
-    # Optimized fit band: 6ft 2in - 6ft 10in pilots. The rated envelope
-    # extends below it to subfit a 5ft 0in pilot (deeper telescoping
-    # retraction, actuators near end-of-stroke — fits, not optimized).
-    "pilot_min_height_m":    1.52,   # 5ft 0in -- subfit floor
-    "pilot_max_height_m":    2.09,   # 6ft 10in ceiling
-    "pilot_opt_min_m":       1.88,   # 6ft 2in -- optimized band floor
-    "pilot_opt_max_m":       2.08,   # 6ft 10in -- optimized band top
-    "pilot_min_weight_kg":   29.5,   # 65 lb
+    # --- Pilot sizing range (Mark VIII: purpose-fitted Spartan pilot) ---
+    # Downscaled Mjolnir build designed FOR a 6ft4in-6ft4.5in pilot.  The
+    # rated envelope still telescopes 5ft0in-6ft10in (actuators near
+    # end-of-stroke at the edges — fits, not optimized); the optimized
+    # band IS the design target.
+    "pilot_min_height_m":    1.52,   # 5ft 0in -- telescoping floor
+    "pilot_max_height_m":    2.08,   # 6ft 10in ceiling (unarmoured Chief height)
+    "pilot_opt_min_m":       1.9304, # 6ft 4in -- design band floor
+    "pilot_opt_max_m":       1.9431, # 6ft 4.5in -- design band top
+    "pilot_min_weight_kg":   30.0,   # 66 lb
     "pilot_max_weight_kg":  190.5,   # 420 lb
     # NOTE: torso_telescope_mm and limb_telescope_mm defined in Frame section below
 
-    # --- Reference pilot (design center 6ft 6in, 175 lb) ---
+    # --- Reference pilot (design centre 6ft 4.25in, ~255 lb Spartan) ---
     # Frame telescoping and actuator mid-stroke are centered on this pilot
     # so the optimized band uses minimal extension (max frame rigidity).
-    "ref_height_m":          1.98,
-    "ref_weight_kg":         79.4,
+    "ref_height_m":          1.9368,
+    "ref_weight_kg":        115.6,
     # Mesh anatomy basis: limb/collar radii constants in build_suit are
     # calibrated against a 1.73 m proportional body. Radii scale linearly
     # with pilot height off this basis so tall pilots get correctly sized
     # limb tubes and small pilots get correctly slim ones.
     "anatomy_ref_height_m":  1.73,
-    "ref_shoulder_m":        0.46,   # shoulder width
-    "ref_chest_m":           0.30,   # chest depth
-    "ref_hip_m":             0.38,   # hip width
-    "ref_arm_len_m":         0.63,   # shoulder to wrist
-    "ref_leg_len_m":         0.85,   # hip to ankle
-    "ref_torso_len_m":       0.52,   # shoulder to hip
+    "ref_shoulder_m":        0.62,   # armoured bi-deltoid breadth (pauldron edge to edge)
+    "ref_chest_m":           0.42,   # chest depth (deep Mk.VIII cuirass)
+    "ref_hip_m":             0.33,   # hip width (narrow Spartan waist)
+    "ref_arm_len_m":         0.61,   # shoulder to wrist
+    "ref_leg_len_m":         0.84,   # hip to ankle
+    "ref_torso_len_m":       0.53,   # shoulder to hip
 
-    # --- Layer thicknesses (ultra-conformed, total 7.5 mm) ---
-    # Stack: inner(0.8) + middle(2.4) + intermediate(1.2) + outer(2.5) + gaps(0.6) = 7.5mm
+    # --- Layer thicknesses (ultra-conformed, total 9.5 mm) ---
+    # Stack: inner(0.8) + middle(2.4) + intermediate(1.2) + outer chain(4.5) + gaps(0.6) = 9.5mm
     # Faraday mesh (0.05mm) is embedded within middle layer, not in stack
     "inner_thick_mm":         0.8,   # ultra-thin spandex-nylon sensor fabric with printed EMG
     "middle_thick_mm":        2.4,   # tripled DEA-STF (3x 0.8mm sublayers, STF interlayers)
     "intermediate_thick_mm":  1.2,   # thin auxetic re-entrant honeycomb + foam fill
-    "outer_thick_mm":         2.5,   # graphene-UHMWPE (2.0mm) + alumina ceramic strike face (0.5mm)
+    "outer_thick_mm":         4.5,   # Mk.VIII shell stack: signature(0.1) + strike(0.5) + SiC(0.4) + graphene-UHMWPE(2.0) + crush(0.8) + spall(0.4) + coating/glue(0.3)
     "faraday_thick_mm":       0.05,  # graphene-copper monolayer mesh (embedded in middle)
-    "total_thick_mm":         7.5,   # 7.5 mm total stack (with 0.6mm gaps/gaskets)
+    "total_thick_mm":         9.5,   # 9.5 mm total stack (with 0.6mm gaps/gaskets)
 
     # --- Frame: CFRP telescoping exoskeleton ---
     "frame_tube_od_mm":      22.0,   # outer tube diameter
@@ -166,34 +175,62 @@ DIMS = {
     "auxetic_energy_abs_pct":  65,   # absorbs 65% of residual energy
 
     # --- Outer layer: graphene-UHMWPE armor ---
-    "outer_max_psi":        600000,   # 600,000 PSI before penetration
+    "outer_max_psi":       1000000,   # ~1.0M PSI stack defeat threshold (accumulative chain)
     "outer_nij_level":         "IV",
     "outer_heat_tol_c":      2000,   # >2,000 C tolerance
     "outer_laser_tol_kw":     10,   # 10 kW/cm^2 laser resistance
     "coating_type":         "NiP + graphene NP",
     "ceramic_type":         "alumina-aerogel hybrid",
 
+    # --- Accumulative armor chain (Submarine.py f_hull_armor scheme):
+    # threats enter at the signature ply and exit weakened, handed down a
+    # down-chain of mechanisms: BLUNT -> ERODE -> CATCH/SPREAD -> CRUSH ->
+    # DISTRIBUTE -> STIFFEN -> SPALL. Every ply is sub-mm to 2mm so the
+    # whole outer shell stays ~4.5mm; protection comes from ORDERING, not bulk.
+    "sig_ply_mm":             0.10,   # RAM ferrite-CNT + low-e signature ply
+    "strike_face_mm":         0.50,   # alumina-aerogel strike face (blunts tip)
+    "sic_tile_mm":            0.40,   # SiC tile matrix (erodes blunted core)
+    "crush_zone_mm":          0.80,   # alumina-foam sacrificial crush zone
+    "spall_liner_mm":         0.40,   # aramid spall liner (last line pre-body)
+
     # --- Armor impact mechanics (per-layer stopping pressure + back-face leak) ---
     # A layer defeats peak contact pressure up to its "stopping" capacity (plastic
     # work per unit area = dynamic strength x thickness); pressure above that
     # capacity penetrates, and a small "leak" fraction of the stopped pressure
-    # still reaches the next layer as back-face deformation. The three layers sum
-    # to ~750k PSI, so the stack fully defeats a .50 BMG (~600k) and is overmatched
-    # (behind-armor lethal) only by 20mm+ autocannon (~1.2M PSI). Ballistic limit
-    # sits near ~800k PSI.
+    # still reaches the next layer as back-face deformation. The full chain sums
+    # to ~1.0M PSI of defeat capacity: .50 BMG (~600k) is arrested in the hard
+    # plies alone, 20mm-class (~1.2M) still overmatches. Ballistic limit ~1.0M.
+    "strike_stop_psi":       60000,   # strike-face tip erosion capacity
+    "strike_leak_frac":      0.040,
+    "sic_stop_psi":          45000,   # SiC core-erosion capacity
+    "sic_leak_frac":         0.050,
     "outer_stop_psi":       520000,   # graphene-UHMWPE plastic-work capacity
     "outer_leak_frac":       0.015,   # back-face coupling
+    "crush_stop_psi":        70000,   # alumina-foam densification capacity
+    "crush_leak_frac":       0.040,
     "inter_stop_psi":       150000,   # auxetic densification capacity (REC-Star lattice)
     "inter_leak_frac":       0.030,
     "middle_stop_psi":       80000,   # STF fibers, base (shear-thickens under impact)
     "middle_leak_frac":      0.060,
+    "spall_stop_psi":        25000,   # aramid spall liner catch capacity
+    "spall_leak_frac":       0.100,
     "stf_stiffen_mult":        1.9,   # STF dynamic strengthening when shear-stiffened
     "body_impact_area_m2":     1.5,   # torso presented area for pressure<->force
+    "uhmwpe_ply_mm":           2.0,   # main graphene-UHMWPE catch ply
+
+    # --- Blunt-strike reference scenario (Jiralhanae-class warhammer):
+    # fan-calc swing ~150 km/h decelerating over ~0.1 s -> ~120 kN peak.
+    # Used by strike_breakdown(): a momentum + quasi-static-load problem,
+    # not a penetrator's point pressure.
+    "hammer_force_n":      120000,   # peak kinetic strike force
+    "hammer_face_area_m2":  0.020,   # ~20x10 cm hammer face
+    "hammer_duration_s":    0.100,   # contact/deceleration window
+    "hammer_swing_mps":      41.7,   # ~150 km/h head speed
 
     # --- Helmet ---
-    "helmet_od_mm":          225.0,   # form-fitting (head ~210mm + 7.5mm shell)
-    "helmet_wall_mm":          5.0,    # thinner wall (graphene-UHMWPE composite)
-    "helmet_weight_kg":        1.0,
+    "helmet_od_mm":          250.0,   # Mark VIII bulk helmet (head ~210mm + chunky shell)
+    "helmet_wall_mm":          7.0,    # assault-grade wall (graphene-UHMWPE composite)
+    "helmet_weight_kg":        1.4,
     "visor_thickness_mm":     12.0,
     "visor_max_force_lbs": 15000.0,
     "visor_zoom_optical":      10,   # 10x optical
@@ -262,8 +299,11 @@ DIMS = {
     "plasma_backup_fuel_kg":     0.2,  # backup D-He3 pellet reserve (200g)
     # Plasma-clutch sizing (Main.py --optimize-craft method, suit scale):
     # 72 pods each project a ~9.4x-radius coupling lobe; the lobes merge into a
-    # single ~1.0 m effective clutch radius acting on the FULL air column.
-    "plasma_clutch_r_m":         1.0,  # effective merged coupling radius (m)
+    # single ~1.35 m effective clutch radius acting on the FULL air column.
+    # Mk.VIII enlarged the coil lobes (bigger pauldron/backpack coils) to keep
+    # T/W ~1.7 at the heavier 116 kg design pilot and to keep the space
+    # magsail loop strong enough to escape the Sun.
+    "plasma_clutch_r_m":        1.35,  # effective merged coupling radius (m)
     "plasma_lobe_ratio":         9.4,  # per-pod coupling-lobe radius / disc radius
     "plasma_clutch_eff":        0.95,  # reactor->coil efficiency (before ionise)
     "plasma_ab_boost":           1.3,  # afterburner = reactor overdrive factor
@@ -360,7 +400,7 @@ DIMS = {
     # --- Upgrade: Grappling Hook / Winch ---
     "grapple_range_m":            50,   # max cable length
     "grapple_line_diameter_mm":    3,   # Dyneema cable
-    "grapple_tensile_lbs":       500,   # load capacity
+    "grapple_tensile_lbs":       900,   # load capacity — uprated for the heavier Mk.VIII load
     "grapple_winch_speed_mps":     8,   # winch pull speed
     "grapple_anchor_force_n":   5000,   # anchor grip force
     "grapple_deploy_s":         0.3,   # deployment time
@@ -463,7 +503,7 @@ DIMS = {
     "maglev_weight_kg":       0.3,
 
     # --- Dive suit: buoyancy control + decompression computer ---
-    "dive_bcd_volume_l":        30.0,   # variable buoyancy bladder capacity (L)
+    "dive_bcd_volume_l":        55.0,   # variable buoyancy bladder capacity (L) — enlarged for Mk.VIII mass
     "dive_ballast_kg":           6.0,   # fixed trim ballast
     "dive_max_depth_m":       1000.0,   # crush depth rating (outer shell)
     "dive_gas_liters":        2400.0,   # onboard breathing gas (STP-equivalent)
@@ -508,7 +548,7 @@ DIMS = {
     "weight_faraday_kg":       0.2,   # 0.05mm graphene-Cu mesh, ~1.5 m^2
     "weight_fibers_kg":        1.8,   # 2.4mm DEA-STF, 3 sublayers, segmented 70% coverage
     "weight_auxetic_kg":       0.6,   # 1.2mm auxetic lattice at 20% rel density + foam
-    "weight_armor_kg":         1.5,   # 2.5mm graphene-UHMWPE(2.0mm) + alumina(0.5mm), 12 panels
+    "weight_armor_kg":         3.5,   # 4.5mm accumulative shell (ceramics + graphene + crush + spall), 12 panels
     "weight_helmet_kg":        1.0,   # shell + visor + life support + neural band
     "weight_turbines_kg":      4.3,   # 72x RMF clutch coil pods at 0.060 kg each (no compressor/fuel feed)
     "weight_wings_kg":         1.0,   # nitinol battens + graphene membrane, compact
@@ -518,7 +558,7 @@ DIMS = {
     "weight_plasma_kg":        5.6,   # 6x discs(0.72) + 55kW fusion cell(3.8) + water tank/feed(0.4) + pellets(0.7)
     "weight_electronics_kg":   0.4,   # neural processor + RTOS + sensor suite + wiring
     "weight_enhancements_kg":  0.8,   # grapple, countermeasures, drones, beacon, taser, maglev, healing
-    "weight_total_kg":        23.0,   # 23.0 kg suit base (clutch pods + bigger reactor, no fuel)
+    "weight_total_kg":        25.0,   # 25.0 kg suit base (clutch pods + bigger reactor + accumulative armor shell, no fuel)
 }
 
 # Environment presets for flight mode
@@ -759,40 +799,41 @@ class AtmosphericModel:
                 f"solar={self.solar_irradiance:.0f} W/m2")
 
 
-# Colors — dark gunmetal/metallic scheme matching reference suit,
-# brightened so surface detail reads on the app's light background
-C_FRAME     = (78, 85, 96)
-C_FRAME_DK  = (52, 58, 68)
-C_NODE      = (120, 130, 142)
-C_INNER     = (46, 52, 64)
-C_MIDDLE    = (62, 72, 88)
-C_MIDDLE_LT = (82, 94, 112)
-C_INTERMED  = (58, 66, 80)
-C_INTERMED_DK = (44, 50, 62)
-C_OUTER     = (78, 86, 100)      # gunmetal
-C_OUTER_LT  = (102, 110, 126)    # lighter gunmetal for panel variation
-C_OUTER_MID = (88, 96, 110)      # mid-tone for subtle panel breaks
-C_OUTER_DK  = (48, 54, 64)       # darker for recessed panel grooves
-C_OUTER_HL  = (120, 128, 144)    # highlight tone for raised edges
-C_ACCENT    = (110, 118, 128)    # light grey accent
+# Colors — MJOLNIR Mark VIII assault armour: olive-green titanium plates
+# (canon RGB ~89,120,89 / sage 74,93,69) over a near-black techsuit, gold
+# visor #D4AF37, dark olive recesses.  Internal systems stay dark gunmetal.
+C_FRAME     = (58, 64, 58)       # dark olive gunmetal frame
+C_FRAME_DK  = (38, 42, 38)       # near-black frame recess
+C_NODE      = (110, 118, 104)    # sage node metal
+C_INNER     = (30, 32, 30)       # black techsuit
+C_MIDDLE    = (44, 48, 44)       # dark graphite muscle
+C_MIDDLE_LT = (60, 66, 58)       # lighter graphite-green muscle
+C_INTERMED  = (54, 58, 50)       # dark olive auxetic
+C_INTERMED_DK = (38, 42, 36)     # darker auxetic recess
+C_OUTER     = (92, 116, 74)      # olive plate base (suitref green)
+C_OUTER_LT  = (108, 140, 86)     # canon Mjolnir olive green
+C_OUTER_MID = (70, 92, 56)       # darker olive panel break
+C_OUTER_DK  = (46, 56, 40)       # dark olive recessed groove
+C_OUTER_HL  = (140, 168, 104)    # light sage raised-edge highlight
+C_ACCENT    = (122, 132, 118)    # desaturated sage-grey accent
 C_ACCENT2   = (200, 70, 60)      # red-orange alert (UI only)
-C_TURBINE   = (92, 100, 112)     # metallic turbine housing
+C_TURBINE   = (66, 72, 66)       # dark olive-gunmetal clutch housing
 C_TURBINE_HOT = (255, 140, 50)   # orange-amber turbine glow (emissive)
-C_WING      = (54, 60, 72)       # dark wing structure
-C_WING_MEM  = (70, 78, 92)       # slightly lighter membrane
-C_HELMET    = (72, 80, 94)       # gunmetal helmet
-C_VISOR     = (96, 105, 120)     # grey visor
-C_VISOR_GLOW = (170, 178, 190)   # light grey visor glow
-C_FIBER     = (96, 104, 116)     # grey muscle fiber
-C_FIBER_HOT = (140, 148, 160)    # light grey active fiber
-C_BATTERY   = (82, 88, 98)       # grey battery pack
-C_PLASMA    = (130, 138, 148)    # light grey plasma disc
-C_PLASMA_DK = (62, 68, 78)       # dark grey plasma coil housing
-C_FUSION    = (108, 116, 126)    # grey fusion cell
-C_FUSION_GLOW = (170, 178, 188)  # light grey fusion glow
-C_FUEL      = (78, 84, 92)       # grey Kevlar bladder + fuel lines
-C_STF       = (82, 88, 98)       # grey STF layer
-C_FARADAY   = (92, 98, 108)      # grey Faraday mesh
+C_WING      = (50, 56, 50)       # dark olive wing structure
+C_WING_MEM  = (64, 70, 62)       # slightly lighter membrane
+C_HELMET    = (92, 116, 74)      # olive green helmet shell
+C_VISOR     = (212, 175, 55)     # gold visor (#D4AF37)
+C_VISOR_GLOW = (245, 210, 90)    # bright gold visor glow
+C_FIBER     = (70, 74, 68)       # dark graphite muscle fiber
+C_FIBER_HOT = (120, 128, 112)    # light sage active fiber
+C_BATTERY   = (66, 70, 64)       # dark olive battery pack
+C_PLASMA    = (125, 132, 122)    # light sage plasma disc
+C_PLASMA_DK = (56, 62, 56)       # dark olive plasma coil housing
+C_FUSION    = (96, 104, 92)      # sage-grey fusion cell
+C_FUSION_GLOW = (170, 190, 160)  # pale green fusion glow
+C_FUEL      = (62, 66, 60)       # dark olive fuel bladder + lines
+C_STF       = (74, 78, 70)       # dark olive-grey STF layer
+C_FARADAY   = (118, 92, 58)      # copper-bronze Faraday mesh
 C_TEXT      = (30, 35, 42)        # dark text on light background
 C_DIM       = (90, 98, 110)        # medium grey for secondary text
 C_WARN      = (240, 182, 60)
@@ -802,6 +843,55 @@ C_PANEL_BG  = (220, 224, 230)
 
 VISUAL_DETAIL = 1.0
 OUTLINE_MAX_POLYS = 3200
+
+# ---- App chrome (Submarine.py-style tabbed UI: dark panels on a grey-blue
+# gradient; the suit renders on a light "stage" inset like Submarine's water
+# backdrop so the dark meshes keep their tuned contrast) ----
+TOP_BAR_H = 36
+BOTTOM_BAR_H = 64
+LEFT_PANEL_W = 236
+RIGHT_PANEL_W = 340
+BG_TOP = (96, 102, 114)
+BG_BOT = (54, 58, 68)
+UI_PANEL = (16, 22, 32)
+UI_PANEL_HI = (28, 38, 54)
+UI_TEXT = (224, 230, 238)
+UI_DIM = (150, 160, 175)
+UI_ACCENT = (90, 200, 255)
+UI_GOOD = (90, 220, 130)
+UI_WARN = (255, 200, 60)
+UI_BAD = (255, 90, 90)
+UI_SEL = (255, 210, 120)         # amber: selected part accent
+UI_STAGE = (235, 238, 242)       # light viewport fill for the suit model
+MODES = ["MODEL", "LAYERS", "ARMOR", "SYSTEMS", "BLUEPRINT", "OVERVIEW",
+         "FLIGHT SYSTEMS", "FLIGHT"]
+
+MODE_BLURB = {
+    "MODEL":     "component browser -- click parts, inspect specs",
+    "LAYERS":    "wearable stack -- the plies you don, in order",
+    "ARMOR":     "ballistic ply dossier -- the threat's-eye view",
+    "SYSTEMS":   "deep-dive showcases -- the physics under the hood",
+    "BLUEPRINT": "assembly order + build details",
+    "OVERVIEW":  "suit aggregate spec sheet",
+    "FLIGHT SYSTEMS": "Main.py plasma-clutch drive tech at suit scale",
+    "FLIGHT":    "simulator -- fly the suit",
+}
+MODE_HINT = {
+    "MODEL":    "LMB orbit  RMB pan  wheel zoom  click select  ,/. isolate  "
+                "E explode  X section  L labels  K spin  R reset  H help",
+    "LAYERS":   "LMB orbit  RMB pan  wheel zoom  click layer  list/dossier "
+                "scroll  E explode  X section  arrows cycle  R reset",
+    "ARMOR":    "wheel / arrows scroll dossier  hover plies  "
+                "4 damage test  5 EMP test  H help",
+    "SYSTEMS":  "click list / arrows cycle showcase  LMB orbit  RMB pan  "
+                "wheel zoom  spec scrolls  H help",
+    "BLUEPRINT": "assembly reference -- scrolls with content",
+    "OVERVIEW":  "suit spec sheet -- aggregate specs across all parts",
+    "FLIGHT SYSTEMS": "click list / arrows cycle drive tech  LMB orbit  "
+                "RMB pan  wheel zoom  dossier scrolls  H help",
+    "FLIGHT":   "W/S pitch  A/D roll  L/R yaw  UP/DN thr  SPACE burn  "
+                "C cut  V hover  F fire  8 chase  F1-F5 AP  H heat  ESC quit",
+}
 
 
 # =============================================================================
@@ -895,6 +985,53 @@ class Part:
         self.materials = materials or []
         self.weight_kg = weight_kg
         self.blueprint_notes = blueprint_notes
+        self._batches = None       # lazily merged render batches
+
+    def batches(self):
+        """Merge all meshes sharing (color, emissive, group, spin) into a
+        handful of combined vertex/face buffers, built once.  Static meshes
+        are baked to world space at build time; spinning meshes keep raw
+        local verts + per-vertex affine so the shared spin matrix can be
+        applied per frame.  Returns a list of batch dicts."""
+        if self._batches is not None:
+            return self._batches
+        groups = {}
+        for m in self.meshes:
+            rx, ry = m.tilt
+            T = (rot_x(rx) @ rot_y(ry)) if (rx or ry) else None
+            key = (m.color, bool(m.emissive), m.group, m.spin)
+            b = groups.get(key)
+            if b is None:
+                b = groups[key] = {
+                    "color": m.color, "emissive": bool(m.emissive),
+                    "group": m.group, "spin": m.spin,
+                    "V": [], "T": [], "p": [], "faces": {}, "n": 0}
+            base = b["n"]
+            n = len(m.verts)
+            if m.spin:
+                b["V"].append(m.verts)
+                Tt = (T if T is not None else np.eye(3)).T
+                b["T"].append(np.broadcast_to(Tt, (n, 3, 3)))
+                b["p"].append(np.broadcast_to(m.pivot, (n, 3)))
+            else:
+                wv = (m.verts @ T.T if T is not None else m.verts) + m.pivot
+                b["V"].append(wv)
+            for arity, idx in _face_groups(m).items():
+                b["faces"].setdefault(arity, []).append(idx + base)
+            b["n"] += n
+        out = []
+        for b in groups.values():
+            if not b["V"]:
+                continue
+            out.append({
+                "color": b["color"], "emissive": b["emissive"],
+                "group": b["group"], "spin": b["spin"],
+                "V": np.vstack(b["V"]),
+                "T": np.vstack(b["T"]) if b["T"] else None,
+                "p": np.vstack(b["p"]) if b["p"] else None,
+                "faces": {k: np.vstack(v) for k, v in b["faces"].items()}})
+        self._batches = out
+        return out
 
     @property
     def mesh_count(self):
@@ -1424,24 +1561,23 @@ def _wingsuit_membrane(arm_pts, body_pts, n_ribs=6):
 
 
 def _helmet_shell(r, cx, cy, cz, seg=14):
-    """Sleek aerodynamic helmet shell matching reference suit.
-    Smooth streamlined dome with pronounced brow ridge for visor,
-    elongated rear shelf for life support, narrowed chin.
-    More segments for smoother surface than faceted MJOLNIR style."""
+    """MJOLNIR Mark VIII helmet shell — chunky armoured dome.
+    Widest at the brow/cranium, rounded (NOT pointed) crown, narrower
+    angular jaw, slight rear shelf for the AI/life-support housing."""
     seg = _detail_seg(seg)
-    rings = 8  # smooth from collar to crown
+    rings = 8  # from collar to crown
     verts, faces = [], []
     # Ring profiles: (z_fraction, radius_mult, y_offset_mult)
-    # Smooth aerodynamic curve — not angular, but contoured
+    # Mjolnir silhouette: broad cranium, flat-ish crown, tucked jaw.
     profiles = [
-        (0.00, 1.00, 0.00),    # collar (widest base)
-        (0.10, 0.96, 0.08),    # chin line
-        (0.22, 0.90, 0.18),    # jaw (slightly narrowed)
-        (0.38, 0.84, 0.35),    # brow ridge level (visor top)
-        (0.52, 0.78, 0.52),    # mid cranium
-        (0.68, 0.62, 0.72),    # upper cranium
-        (0.84, 0.38, 0.90),    # crown shoulder
-        (1.00, 0.00, 1.00),    # top point
+        (0.00, 0.74, 0.00),    # collar ring (narrower than cranium)
+        (0.08, 0.80, 0.06),    # chin tuck
+        (0.20, 0.90, 0.16),    # jaw widening
+        (0.38, 1.00, 0.34),    # cheek / visor level — broad
+        (0.55, 1.02, 0.52),    # brow / cranium — widest
+        (0.72, 0.94, 0.70),    # upper cranium rounds in
+        (0.88, 0.72, 0.88),    # crown shoulder
+        (1.00, 0.34, 1.00),    # flattened crown cap (no point)
     ]
     for ri, (zf, rm, yom) in enumerate(profiles):
         y_ring = cy + r * yom
@@ -1450,22 +1586,23 @@ def _helmet_shell(r, cx, cy, cz, seg=14):
             phi = 2 * math.pi * j / seg
             cos_phi = math.cos(phi)
             sin_phi = math.sin(phi)
-            # Front face cut: lower radius at front for visor opening (smoother transition)
+            # Front face cut: deeper notch at brow/jaw so the gold visor
+            # band sits recessed inside the armoured brow
             front_cut = 1.0
-            if cos_phi > 0.5:
-                front_cut = 1.0 - 0.12 * (cos_phi - 0.5) / 0.5
-            # Back shelf: slightly wider and elongated at back for life support
+            if cos_phi > 0.4:
+                front_cut = 1.0 - 0.16 * (cos_phi - 0.4) / 0.6
+            # Back shelf: elongated rear housing for life support / AI
             back_shelf = 1.0
             if cos_phi < -0.3:
-                back_shelf = 1.0 + 0.10 * (-cos_phi - 0.3) / 0.7
-            # Minimal side flattening for subtle contour (not heavy faceting)
-            side_contour = 1.0 - 0.08 * abs(sin_phi)
+                back_shelf = 1.0 + 0.14 * (-cos_phi - 0.3) / 0.7
+            # Side flattening — Mjolnir helmets have planar cheek flats
+            side_contour = 1.0 - 0.10 * abs(sin_phi)
             rr = r_ring * front_cut * back_shelf * side_contour
-            # Slight elongation front-to-back for aerodynamic look
+            # Front-back elongation for the armoured profile
             verts.append((
-                cx + rr * cos_phi * 1.08,
+                cx + rr * cos_phi * 1.06,
                 y_ring,
-                cz + rr * sin_phi * 0.92))
+                cz + rr * sin_phi * 1.00))
     n = seg
     for ring in range(rings - 1):
         for j in range(n):
@@ -1477,8 +1614,9 @@ def _helmet_shell(r, cx, cy, cz, seg=14):
                 faces.append((a, b, d))
             else:
                 faces.append((a, b, c, d))
-    # Cap bottom (collar)
+    # Cap bottom (collar) and top (flat crown cap — closes the dome)
     faces.append(tuple(range(n - 1, -1, -1)))
+    faces.append(tuple(range((rings - 1) * n, rings * n)))
     return verts, faces
 
 
@@ -1555,6 +1693,16 @@ def _face_groups(m):
     return {k: np.array(v, dtype=np.int32) for k, v in by_arity.items()}
 
 
+def _batch_world(b, angle):
+    """World-space verts for a merged Part batch.  Static batches return
+    their pre-baked array; spin batches apply the shared spin matrix then
+    the per-vertex tilt/pivot affine in one einsum."""
+    if b["T"] is None:
+        return b["V"]
+    w = b["V"] @ rot_z(angle * b["spin"]).T
+    return np.einsum("nij,nj->ni", b["T"], w) + b["p"]
+
+
 # =============================================================================
 # POLYGON EMITTER  -- vectorized backface cull + flat shade + depth sort
 # =============================================================================
@@ -1568,7 +1716,11 @@ def _emit_polys(out, cam, sx, sy, base_rgb, light, cull, emissive,
         fz = z[idx]
         vis = np.all(fz > znear, axis=1)
         a = cam[idx[:, 0]]; b = cam[idx[:, 1]]; c = cam[idx[:, 2]]
-        nrm = np.cross(b - a, c - a)
+        e1 = b - a; e2 = c - a
+        nrm = np.empty_like(e1)
+        nrm[:, 0] = e1[:, 1] * e2[:, 2] - e1[:, 2] * e2[:, 1]
+        nrm[:, 1] = e1[:, 2] * e2[:, 0] - e1[:, 0] * e2[:, 2]
+        nrm[:, 2] = e1[:, 0] * e2[:, 1] - e1[:, 1] * e2[:, 0]
         if cull:
             vis &= (nrm[:, 2] <= 0.0)
         if sec_y is not None:
@@ -1589,13 +1741,13 @@ def _emit_polys(out, cam, sx, sy, base_rgb, light, cull, emissive,
         shade = 0.38 + 0.62 * np.clip(d, 0.0, None)
         if emissive:
             shade = np.maximum(shade, 0.85)
-        r = np.clip(br * shade, 0, 255).astype(np.int16).tolist()
-        g = np.clip(bg * shade, 0, 255).astype(np.int16).tolist()
-        bl = np.clip(bb * shade, 0, 255).astype(np.int16).tolist()
-        depth = z[idv].mean(axis=1).tolist()
-        xs = fsx.tolist(); ys = fsy.tolist()
-        for k in range(len(depth)):
-            out.append((depth[k], list(zip(xs[k], ys[k])), (r[k], g[k], bl[k]), hl))
+        cols = np.stack([np.clip(br * shade, 0, 255),
+                         np.clip(bg * shade, 0, 255),
+                         np.clip(bb * shade, 0, 255)],
+                        axis=-1).astype(np.int16)
+        pts = np.stack([fsx, fsy], axis=-1).tolist()
+        out.extend(zip(z[idv].mean(axis=1).tolist(), pts,
+                       map(tuple, cols.tolist()), repeat(hl)))
 
 
 # =============================================================================
@@ -1621,6 +1773,36 @@ def _panel(surf, x, y, w, h, alpha=200):
     pygame.draw.rect(surf, (140, 150, 165), (x, y, w, h), 1)
 
 
+_VGRAD_CACHE = {}
+
+
+def vgradient(surf, top, bot):
+    """Vertical two-stop gradient fill (numpy) -- used for the app backdrop.
+    The raster is cached per (size, colors) and blitted thereafter."""
+    h, w = surf.get_height(), surf.get_width()
+    key = (w, h, top, bot)
+    grad = _VGRAD_CACHE.get(key)
+    if grad is None:
+        arr = np.zeros((h, w, 3), dtype=np.uint8)
+        t = np.linspace(0, 1, h).reshape(h, 1)
+        for i in range(3):
+            arr[:, :, i] = (top[i] + (bot[i] - top[i]) * t).astype(np.uint8)
+        grad = pygame.Surface((w, h))
+        pygame.surfarray.blit_array(grad, arr.swapaxes(0, 1))
+        if len(_VGRAD_CACHE) > 8:
+            _VGRAD_CACHE.clear()
+        _VGRAD_CACHE[key] = grad
+    surf.blit(grad, (0, 0))
+
+
+def _dpanel(surf, x, y, w, h, alpha=210):
+    """Dark glassy UI panel (Submarine-style chrome)."""
+    bg = pygame.Surface((w, h), pygame.SRCALPHA)
+    bg.fill((UI_PANEL[0], UI_PANEL[1], UI_PANEL[2], alpha))
+    surf.blit(bg, (x, y))
+    pygame.draw.rect(surf, UI_PANEL_HI, (x, y, w, h), 1, border_radius=6)
+
+
 def _bar(surf, x, y, w, label, val, frac, color, font):
     _panel(surf, x, y, w + 40, 32, 160)
     pygame.draw.rect(surf, (200, 206, 214), (x, y, w, 12))
@@ -1634,8 +1816,10 @@ def _bar(surf, x, y, w, label, val, frac, color, font):
 # =============================================================================
 
 BODY_PROPORTIONS = {
-    # Heroic proportions (Iron Man / MJOLNIR): broader shoulders, narrower waist,
-    # deeper chest, longer legs — not average human Dreyfus ratios.
+    # MJOLNIR Mark VIII: Spartan assault-armour silhouette -- massive pauldron
+    # span, deep barrel chest, narrow waist, long heavy legs.  Tuned to a
+    # 6ft4-6ft4.5 pilot; lengths are height fractions, widths are height
+    # fractions of the *unarmoured* body under the plates.
     "head":        0.125,
     "neck":        0.045,
     "torso":       0.285,
@@ -1646,9 +1830,9 @@ BODY_PROPORTIONS = {
     "thigh":       0.265,
     "shin":        0.260,
     "foot":        0.155,
-    "shoulder_w":  0.335,   # heroic broad shoulders (was 0.265)
-    "hip_w":       0.205,   # narrow waist/hips for V-taper (was 0.220)
-    "chest_d":     0.215,   # deep barrel chest (was 0.173)
+    "shoulder_w":  0.360,   # Mjolnir pauldron span (was 0.265 human / 0.335 heroic)
+    "hip_w":       0.190,   # Spartan V-taper: narrow hips under the plates
+    "chest_d":     0.240,   # assault barrel chest (was 0.173 human / 0.215 heroic)
     "sole":        0.045,   # ankle joint height above ground (~7.8cm @ 1.73m)
 }
 
@@ -1727,7 +1911,7 @@ PART_DB = {
         ],
         "dimensions": f"Thickness: {DIMS['faraday_thick_mm']}mm | Coverage: full body except face/hands",
         "connectors": ["16-pin spine clamp (power+data)", "4x 8-pin branch connectors (shoulders+hips)", "Battery main feed (48V 200A)"],
-        "performance": ["EMP blocking: >99% (1MHz-100GHz)", "Power bus: 48V 200A", "Flexibility: 95% of bare skin", "Weight penalty: 1.2kg"],
+        "performance": ["EMP blocking: >99% (1MHz-100GHz)", "Power bus: 48V 200A", "Flexibility: 95% of bare skin", "Weight penalty: 0.2kg", "Strike role: keeps the brace reflex powered (MR dampers + STF + counter-thrust) through the hit"],
         "build_details": {"time_min": 10, "tools": ["Spine clamp wrench (4mm Allen)", "Multimeter for bus continuity"], "torque": "4 Nm spine clamp", "difficulty": "Medium", "notes": "Drape over inner suit. Align spine clamp, tighten to 4 Nm. Verify 48V bus continuity with multimeter before proceeding."},
     },
     "middle_layer": {
@@ -1745,7 +1929,7 @@ PART_DB = {
                       "Graphene strain sensors"],
         "weight_kg": 1.8,
         "blueprint": "Third layer. Segmented panels snap over faraday shield. "
-                     "Each panel has 4 DEA sublayers + STF bladder. "
+                     f"Each panel has {DIMS['dea_sublayers']} DEA sublayers + STF bladder. "
                      "Leg panels have 5x fiber density for jump boost. "
                      "Shoulder/back/arms have 2x for lift assist.",
         "icon": "muscle",
@@ -1759,7 +1943,7 @@ PART_DB = {
         ],
         "dimensions": f"Thickness: {DIMS['middle_thick_mm']}mm ({DIMS['dea_sublayers']} sublayers) | Segmented: 24 panels",
         "connectors": ["24x power snap (per panel)", "96x strain sensor bus", "High-voltage bus (200V)"],
-        "performance": [f"Strength boost: {DIMS['muscle_boost_x']}x human", f"Contraction: <{DIMS['dea_contraction_ms']}ms", f"Impact absorption: {DIMS['stf_max_psi']:,} PSI", f"Jump: {DIMS['perf_jump_vertical_ft']}ft vertical"],
+        "performance": [f"Strength boost: {DIMS['muscle_boost_x']}x human", f"Contraction: <{DIMS['dea_contraction_ms']}ms", f"Impact absorption: {DIMS['stf_max_psi']:,} PSI", f"Jump: {DIMS['perf_jump_vertical_ft']}ft vertical", "Strike role: STF spike rigidifies the garment in <20ms, knitting the locked frame tight (+5% ground-routing)"],
         "build_details": {"time_min": 25, "tools": ["Panel alignment jig", "STF injection syringe", "HV insulation tester"], "torque": "Snap-fit (no torque)", "difficulty": "Hard", "notes": "Snap each of 24 panels over faraday shield. Inject STF into bladders (10ml each). Test HV isolation at 200V before activation. Leg panels go on first (5x density)."},
     },
     "intermediate": {
@@ -1791,25 +1975,33 @@ PART_DB = {
         ],
         "dimensions": f"Thickness: {DIMS['intermediate_thick_mm']}mm | Cell type: {DIMS['auxetic_cell_type']} | Coverage: full body",
         "connectors": ["24x tongue-and-groove (to muscle layer)", "12x Ti node hardpoints (to armor)"],
-        "performance": [f"Energy absorption: {DIMS['auxetic_energy_abs_pct']}%", f"Poisson's ratio: {DIMS['auxetic_poisson']}", "Thermal insulation: R-12", "Weight: 2.1kg"],
+        "performance": [f"Energy absorption: {DIMS['auxetic_energy_abs_pct']}%", f"Poisson's ratio: {DIMS['auxetic_poisson']}", "Thermal insulation: R-12", "Weight: 0.6kg", "Strike role: widest spreader (60 deg cone) -- turns hammer face into panel-wide load"],
         "build_details": {"time_min": 15, "tools": ["Foam injection gun", "Torque wrench (2 Nm)"], "torque": "2 Nm Ti node bolts", "difficulty": "Medium", "notes": "Interlock 24 tongue-and-groove panels. Inject foam under 3 bar pressure. Tighten 12 Ti node bolts to 2 Nm. Allow foam to cure 5 min."},
     },
     "outer_armor": {
-        "description": "Outermost armor plating. Graphene-UHMWPE composite panels "
-                       f"rated at NIJ Level {DIMS['outer_nij_level']}+ (armor-piercing rifle protection). "
-                       f"Withstands {DIMS['outer_max_psi']:,} PSI ballistic impact. "
+        "description": "Outermost armor plating -- an accumulative ply chain, not "
+                       "a bulk plate. Sub-millimeter signature + ceramic plies "
+                       "blunt and erode the threat, graphene-UHMWPE catches and "
+                       "spreads the load, a sacrificial crush zone densifies, "
+                       "and an aramid spall liner walls off the pilot -- "
+                       f"rated NIJ Level {DIMS['outer_nij_level']}+ "
+                       f"({DIMS['outer_max_psi']:,} PSI stack defeat). "
                        f"Heat tolerance {DIMS['outer_heat_tol_c']:,}C, laser resistance {DIMS['outer_laser_tol_kw']}kW/cm^2. "
                        "Self-healing seam technology uses shape-memory polymer that closes "
                        "penetrations within 2 seconds. Modular panels allow field replacement. "
-                       f"Coating: {DIMS['coating_type']}. Ceramic strike face: {DIMS['ceramic_type']}.",
+                       f"Coating: {DIMS['coating_type']}. Ceramic strike face: {DIMS['ceramic_type']} + SiC tile matrix.",
         "category": "Ballistic Armor",
         "layer": 5,
-        "materials": [f"Graphene-UHMWPE composite ({DIMS['outer_thick_mm']}mm)",
+        "materials": [f"Graphene-UHMWPE composite ({DIMS['outer_thick_mm']}mm stack)",
+                      "SiC tile matrix (0.4mm second-stage erosion)",
+                      "Alumina-foam crush zone (0.8mm sacrificial)",
+                      "Aramid spall liner (0.4mm catch ply)",
+                      "RAM ferrite-CNT signature ply (0.1mm)",
                       "Shape-memory polymer seams (self-healing)",
                       f"Ceramic strike face ({DIMS['ceramic_type']})",
                       f"Coating: {DIMS['coating_type']}",
                       "Modular quick-release fasteners"],
-        "weight_kg": 1.5,
+        "weight_kg": 3.5,
         "blueprint": "Fifth (outermost) layer. Modular panels: chest (2), "
                      "back (2), shoulders (2), thighs (2), shins (2), "
                      "upper arms (2). Each panel has self-healing seam. "
@@ -1827,7 +2019,7 @@ PART_DB = {
         ],
         "dimensions": f"Thickness: {DIMS['outer_thick_mm']}mm | Panels: 12 modular | Coverage: full body except joints",
         "connectors": ["12x magnetic clamp (to intermediate)", "2x weapon mount hardpoint (forearms)", "4x clutch-pod slot (shoulders+thighs)", "2x wing hinge (shoulders)"],
-        "performance": [f"Ballistic: {DIMS['outer_max_psi']:,} PSI (NIJ {DIMS['outer_nij_level']}+)", f"Heat tolerance: {DIMS['outer_heat_tol_c']:,}C", f"Laser resistance: {DIMS['outer_laser_tol_kw']}kW/cm^2", "Self-healing: 2s for <25mm holes"],
+        "performance": [f"Ballistic: {DIMS['outer_max_psi']:,} PSI (NIJ {DIMS['outer_nij_level']}+)", f"Heat tolerance: {DIMS['outer_heat_tol_c']:,}C", f"Laser resistance: {DIMS['outer_laser_tol_kw']}kW/cm^2", "Self-healing: 2s for <25mm holes", f"Blunt strike: {DIMS['hammer_force_n']/1000:.0f}kN warhammer INTACT, cone-spreads face before crush onset"],
         "build_details": {"time_min": 20, "tools": ["Magnetic clamp activator", "Panel alignment jig"], "torque": "Electromagnetic (auto-lock)", "difficulty": "Medium", "notes": "Lock 12 panels via magnetic clamps. Start chest, then back, shoulders, thighs, shins, arms. Verify each clamp clicks (audible). Test self-healing seam with 5mm probe."},
     },
     "frame": {
@@ -1838,7 +2030,10 @@ PART_DB = {
                        f"Telescoping segments adjust to pilot height. "
                        f"{DIMS['frame_node_count']} Ti-{DIMS['frame_node_material'].split('(')[1].strip(')')} nodes serve as "
                        f"hardpoints for pods and actuators. {DIMS['frame_pivot_count']} pivoting joints, "
-                       f"{DIMS['frame_actuator_count']} linear actuators, {DIMS['frame_strap_count']} auto-tensioning straps.",
+                       f"{DIMS['frame_actuator_count']} linear actuators, {DIMS['frame_strap_count']} auto-tensioning straps. "
+                       "Magneto-rheological dampers at every joint lock solid above ~4g or on "
+                       "threat detection -- the brace reflex turns the frame into a strut "
+                       "that routes up to 85% of a blunt impulse into the ground.",
         "category": "Structural Frame",
         "layer": 0,
         "materials": [f"CFRP telescoping tubes ({DIMS['frame_material']})",
@@ -1856,13 +2051,14 @@ PART_DB = {
             {"name": "CFRP Telescoping Tubes", "count": 16, "detail": f"{DIMS['frame_tube_od_mm']}mm OD x {DIMS['frame_tube_id_mm']}mm ID, {DIMS['frame_material']}"},
             {"name": "Titanium Nodes", "count": DIMS['frame_node_count'], "detail": f"{DIMS['frame_node_material']}, 4 DOF magnetic bearing, load cell integrated"},
             {"name": "Pivoting Joints", "count": DIMS['frame_pivot_count'], "detail": "Key joints: shoulders(4), elbows(2), hips(2), knees(2), ankles(2), spine(4), neck(2), wrists(2)"},
+            {"name": "MR Damper Joints", "count": DIMS['frame_pivot_count'], "detail": "Magneto-rheological fluid locks solid >4g or on strike detection -- frame becomes a strut to ground"},
             {"name": "Linear Actuators", "count": DIMS['frame_actuator_count'], "detail": "Maxon EC45, 48V, 500N peak, <5ms response"},
             {"name": "Auto-Tensioning Straps", "count": DIMS['frame_strap_count'], "detail": "Spectra fiber, motorized tensioning, 2000N per strap"},
             {"name": "Load Cell Network", "count": DIMS['frame_node_count'], "detail": "Strain gauge at each node, 1kHz sampling, feeds RTOS"},
         ],
         "dimensions": f"Tube: {DIMS['frame_tube_od_mm']}mm OD x {DIMS['frame_tube_id_mm']}mm ID | Scales to pilot height | {DIMS['frame_node_count']} nodes",
         "connectors": [f"{DIMS['frame_node_count']}x Ti node hardpoints", f"{DIMS['frame_actuator_count']}x actuator mounts", f"{DIMS['frame_strap_count']}x strap anchors", "Spine data bus (1kHz)"],
-        "performance": [f"Load capacity: 50G axial", f"Adjustment: telescoping +/-30cm", f"Nodes: {DIMS['frame_node_count']}", f"Actuators: {DIMS['frame_actuator_count']}x 500N"],
+        "performance": [f"Load capacity: 50G axial", f"Adjustment: telescoping +/-30cm", f"Nodes: {DIMS['frame_node_count']}", f"Actuators: {DIMS['frame_actuator_count']}x 500N", "Strike role: joints slam -> strut routes <=85% of blunt impulse to ground (90% maglev-anchored)"],
         "build_details": {"time_min": 45, "tools": ["Telescoping tube cutter", "Ti node torque wrench (8 Nm)", "Load cell calibrator", "Magnetic bearing alignment tool"], "torque": "8 Nm Ti node bolts", "difficulty": "Expert", "notes": "Cut CFRP tubes to pilot height. Install 64 Ti nodes, torque to 8 Nm. Calibrate load cells. Align magnetic bearings (0.01mm tolerance). Mount 14 actuators. Tension 24 Spectra straps to 2000N."},
     },
     "helmet": {
@@ -1905,7 +2101,7 @@ PART_DB = {
             {"name": "Backup LiOH Canister", "count": 1, "detail": f"{DIMS['life_backup_lioh_kg']}kg LiOH, {DIMS['co2_scrub_hours']}h emergency CO2 absorption"},
             {"name": "Neural Interface Band", "count": 1, "detail": "64-channel dry EEG, circumferential, auto-calibration 30s"},
             {"name": "Neck Ring Seal", "count": 1, "detail": f"Double O-ring, rated {DIMS['seal_depth_m']}m underwater + vacuum, 101 kPa internal"},
-            {"name": "Helmet Ring Turbines", "count": DIMS['turbine_helmet'], "detail": f"{DIMS['turbine_helmet']}x micro-turbines for head stability + yaw control"},
+            {"name": "Helmet Ring Clutch Pods", "count": DIMS['turbine_helmet'], "detail": f"{DIMS['turbine_helmet']}x RMF clutch pods (small variant) for head stability + yaw trim"},
         ],
         "dimensions": f"OD: {DIMS['helmet_od_mm']}mm nominal (telescopes with pilot head) | Wall: {DIMS['helmet_wall_mm']}mm | Visor: {DIMS['visor_thickness_mm']}mm | Weight: {DIMS['helmet_weight_kg']}kg",
         "connectors": ["Neck ring seal (double O-ring)", "Neural band bus (64-channel)", "Power: 48V from spine bus", "Data: HUD bus to RTOS"],
@@ -2192,19 +2388,933 @@ PART_DB = {
 }
 
 
+# =============================================================================
+# LAYER / ARMOR METADATA  -- drives the LAYERS and ARMOR tabs of the viewer
+# =============================================================================
+#
+# PART_DB entries carry a "layer" number (0..5): the wearable stack the pilot
+# is donned in over the CFRP frame.  LAYER_META describes each band -- name,
+# role, why it sits where it does -- and the chip colour used in the UI.
+# ARMOR_PLIES describes the ballistic/protection stack in threat order
+# (outermost first): what each ply is made of and what it does to the hit.
+
+LAYER_META = {
+    0: {"name": "FRAME + SYSTEMS", "col": C_FRAME,
+        "thick_mm": None,
+        "role": "structural load path + mounted systems",
+        "why": "the telescoping CFRP endoskeleton is layer 0 -- every other "
+               "ply and all mounted systems (clutch pods, plasma discs, "
+               "batteries, BCI, water reserve) hang off its Ti nodes",
+        "pos": "assembled first, before any textile layer -- the donning "
+               "sequence builds the body films over this skeleton",
+        "protects": "structural load path -- the spine every hit is "
+                    "ultimately referred to; a penetrator that reaches it "
+                    "has already been eroded, caught and crushed",
+        "strike": "MR dampers slam all 20 joints shut on threat detection "
+                  "-- the frame stops being a body and becomes a strut "
+                  "routing up to 85% of the impulse into the ground (90% "
+                  "when maglev-anchored)"},
+    1: {"name": "BASE + THERMAL", "col": C_INNER,
+        "thick_mm": DIMS["inner_thick_mm"],
+        "role": "sensing + comfort + thermal regulation",
+        "why": "worn against the skin: 64-channel EMG sensing, moisture "
+               "wicking and Dragon Skin glycol-loop temperature control "
+               "live here -- keeps the pilot in the survivable band "
+               "whatever the stack above is absorbing",
+        "pos": "#1 donned first, pulls on like a wetsuit; the EMG spine "
+               "snap at T1-T2 is the first connector closed",
+        "strike": "not load-bearing -- its job during the hit is readout: "
+                  "the EMG grid and load cells time-stamp the strike and "
+                  "feed it to the defense AI for the verdict"},
+    2: {"name": "EM SHIELD + POWER BUS", "col": C_FARADAY,
+        "thick_mm": DIMS["faraday_thick_mm"],
+        "role": "EMP/EMI shielding + 48V distribution",
+        "why": "a copper-graphene weave blocks >99% of EMP/EMI across "
+               "1MHz-100GHz while the spine bus carries 48V/200A to every "
+               "subsystem -- thinnest ply, widest job",
+        "pos": "#2 draped over the base layer, clamped at the spine -- "
+               "must sit between the sensors and the HV muscle panels",
+        "protects": "EMP / directed energy -- electronics survive a "
+                    "direct pulse even while the shell is being hit",
+        "strike": "keeps the reflex powered through the impact -- the "
+                  "48V bus feeds MR dampers, STF drive and counter-thrust "
+                  "uninterrupted while the shell is being hit"},
+    3: {"name": "MUSCLE + IMPACT", "col": C_MIDDLE_LT,
+        "thick_mm": DIMS["middle_thick_mm"],
+        "role": "15x strength + 150,000 PSI impact absorption",
+        "why": "three DEA sublayers contract in <20ms for the strength "
+               "boost; STF interlayers are liquid until struck, then rigid "
+               "-- the suit's workhorse ply",
+        "pos": "#3 snapped on as 24 segmented panels -- 5x fiber density "
+               "in the legs for the 200 ft jump, 2x upper for lifting",
+        "protects": "blunt trauma -- STF bladders go rigid in <20ms and "
+                    "turn the muscle garment into a reaction plate",
+        "strike": "the STF spike IS the brace: rigid garment knits the "
+                  "locked frame tight (+5% ground-routing), and the DEA "
+                  "reaction plate decelerates the pilot over cm instead "
+                  "of mm -- 45 deg load cone"},
+    4: {"name": "AUXETIC DISTRIBUTOR", "col": C_INTERMED,
+        "thick_mm": DIMS["intermediate_thick_mm"],
+        "role": "lateral energy distribution + insulation",
+        "why": "REC-Star auxetic cells have Poisson's ratio -0.75: they "
+               "expand sideways under compression, smearing point impacts "
+               "across the panel and eating 65% of residual energy",
+        "pos": "#4 interlocked tongue-groove panels between muscle and "
+               "armor -- the last soft ply before the hard shell",
+        "protects": "kinetic energy -- smears post-catch impacts into "
+                    "panel-wide strain, eating 65% of residual",
+        "strike": "the widest spreader in the load cone (60 deg): turns "
+                  "the hammer face into panel-wide load so local pressure "
+                  "never reaches ply crush onset"},
+    5: {"name": "ARMOR + EXTERNAL", "col": C_OUTER_LT,
+        "thick_mm": DIMS["outer_thick_mm"],
+        "role": "accumulative shell + external equipment",
+        "why": "a sub-5mm ply chain, not a plate: RAM signature + ceramic "
+               "strike + SiC tiles + UHMWPE catch + crush zone + spall "
+               "liner hand the threat down-chain -- NIJ IV+ / ~1,000,000 "
+               "PSI; self-healing seams close <25mm holes in 2s",
+        "pos": "#5 outermost: threats meet this ply first -- it pays "
+               "weight for dwell time so the soft stack never sees a peak",
+        "protects": "ballistic / blast / frag / signature -- the "
+                    "accumulative chain SHIELD->BLUNT->ERODE->CATCH->CRUSH",
+        "strike": "first thing the hammer meets -- cone-spreads the face "
+                  "(17-35 deg per ply), stays elastic below crush onset, "
+                  "and only densifies where pressure crosses 20% of "
+                  "capacity: INTACT to ~8x warhammer force"},
+}
+
+
+def suit_layer_groups(parts):
+    """Group parts by layer_num -> {layer_num: [Part,...]} in build order."""
+    groups = {}
+    for p in parts:
+        groups.setdefault(getattr(p, "layer_num", p.order), []).append(p)
+    return groups
+
+
+# Ballistic / protection plies in THREAT order (outside -> in) -- the
+# accumulative chain from Submarine.py's f_hull_armor: each ply hands a
+# weakened threat to the next down-chain mechanism
+#   SHIELD -> BLUNT -> ERODE -> CATCH -> CRUSH -> DISTRIBUTE -> STIFFEN -> SPALL
+# Entry: (name, thickness text, chip colour, role, mechanism, position-logic)
+ARMOR_PLIES = [
+    ("NiP + graphene NP coating", "~0.05 mm", C_FUEL, "SHIELD",
+     "electroless nickel-phosphorus with graphene nanoplatelets: resists "
+     "chemical agents, cuts IR emissivity and hides panel seams -- the "
+     "surface the environment is allowed to see",
+     "#1 outermost: passivation and low-e signature control must touch "
+     "the environment -- nothing behind it can be seen or corrode"),
+    ("RAM signature ply (ferrite/CNT)", f"{DIMS['sig_ply_mm']}mm", C_FARADAY, "SHIELD",
+     "radar-absorbing ferrite-CNT metamaterial + low-emissivity film: "
+     "kills the radar echo off the ceramic behind it and suppresses the "
+     "IR signature -- the evasive-detection ply",
+     "#2: absorbs the ping BEFORE it can echo off the hard stack; "
+     "suppression layers must sit outboard of every reflective surface"),
+    ("Alumina-aerogel strike face", f"{DIMS['strike_face_mm']}mm", C_OUTER_HL, "BLUNT",
+     f"hardest ply in the stack ({DIMS['ceramic_type']}): the incoming core is "
+     "fractured on contact before it can dig in -- sacrificial by design, "
+     "it spends itself to spoil the projectile's geometry",
+     "#3: the hardest ceramic goes FIRST -- blunting the tip is worth "
+     "more than stopping the core: a blunted core does a fraction of "
+     "the work downstream"),
+    ("SiC tile matrix", f"{DIMS['sic_tile_mm']}mm", C_OUTER_LT, "ERODE",
+     "silicon-carbide tiles behind the strike face: harder than the "
+     "penetrator core, they erode and mushroom what the tip erosion "
+     "left -- the two-stage ceramic that replaced one thick plate",
+     "#4: meets a BLUNTED core -- second-stage erosion only works "
+     "after the strike face has spoiled the tip geometry"),
+    ("Graphene-UHMWPE composite", f"{DIMS['uhmwpe_ply_mm']}mm", C_OUTER_LT, "CATCH",
+     "ultra-high-modulus plies fan the surviving impact cone across the "
+     "whole panel: rated NIJ Level IV+, the main plastic-work member of "
+     "the hard shell, 2,000 C heat soak and 10 kW/cm2 laser",
+     "#5: the load-spreading catch ply -- largest single capacity in the "
+     "chain, it arrests whatever the ceramics eroded down to it"),
+    ("Alumina-foam crush zone", f"{DIMS['crush_zone_mm']}mm", C_INTERMED, "CRUSH",
+     "sacrificial cellular alumina: densifies under the surviving cone "
+     "and eats fragment + residual-core energy the catch ply can't -- "
+     "destroyed on a hard hit, swapped with the panel",
+     "#6: sits inboard of the catch ply, ahead of the soft stack -- "
+     "crushing only pays when the threat still carries energy this deep"),
+    ("Auxetic REC-Star lattice", "1.2 mm", C_INTERMED, "DISTRIBUTE",
+     "negative Poisson's ratio (-0.75) at 20% relative density: expands "
+     "perpendicular to compression and turns a point hit into panel-wide "
+     "strain -- absorbs 65% of residual impact energy",
+     "#7: first soft ply -- smears the post-crush cone across the full "
+     "panel before the muscle stack feels a peak"),
+    ("STF interlayers (in DEA muscle)", "2.4 mm stack", C_STF, "STIFFEN",
+     "shear-thickening fluid bladders between the three DEA sublayers: "
+     "liquid until struck, rigid in <20ms -- 150,000 PSI absorption with "
+     "1.9x stiffening under load",
+     "#8: rate-dependent -- needs the distributed pressure the auxetic "
+     "ply made; pointless up-front where contact is still a point"),
+    ("DEA muscle backing (3 sublayers)", "3x 0.8 mm", C_FIBER, "BACK",
+     "tripled elastomer actuators hold the stack's shape, feed force back "
+     "against the hit and carry the pilot through the recoil impulse",
+     "#9: the spring the soft stack pushes against -- keeps the "
+     "deceleration distance usable instead of bottoming out"),
+    ("Aramid spall liner", f"{DIMS['spall_liner_mm']}mm", C_INNER, "SPALL",
+     "last ply before the pilot: catches inner-face fragments the hard "
+     "plies knocked loose and stops behind-armor debris cold",
+     "#10 innermost: the crew-space last line -- spall is only generated "
+     "when the layers above are hit, so it belongs at the body"),
+]
+
+# Related protection systems shown under the ply dossier
+ARMOR_SUPPORT = [
+    ("Adaptive camo panels", "electrochromic tiles + Peltier IR "
+     "suppression + RAM coating: visual/IR/radar channels suppressed "
+     "on demand (F2)"),
+    ("Helmet shell", "7 mm graphene-UHMWPE wall, vacuum-rated -- the stack "
+     "seals at the neck ring"),
+    ("ALON visor", "12 mm transparent aluminium: 15,000 lbs force, "
+     "20-mile optical zoom"),
+    ("MMOD whipple", "6-layer debris shield for space ops: sacrificial "
+     "bumper plies vapourise micrometeoroids"),
+    ("Tactical shield", "deployable NIJ IV plate: covers the torso cone "
+     "when raised"),
+    ("Self-healing seams", "shape-memory polymer closes <25 mm "
+     "penetrations in 2 s; finite polymer stock"),
+    ("Faraday ply", "60 dB EMP attenuation woven through the stack -- "
+     "electronics survive a direct pulse"),
+    ("Energy defense", "laser face reflect + RMF shunt drains plasma "
+     "bolts up to 120 kJ, harvests the energy to the bus"),
+]
+
+
+# =============================================================================
+# FLIGHT SYSTEMS  -- the Main.py (117 plasma-clutch hoverbike) drive technology
+# as engineered into the Mk.VIII suit.  Each entry: (name, render, doc lines).
+# render = ("suit", {part keys}) to isolate suit hardware, or
+#          ("showcase", idx) into get_all_showcases().  The doc lines are the
+# full blueprint explanation, Main.py INFO_PAGES style.
+# =============================================================================
+
+def _fsys_doc(lines):
+    """Resolve %-style {dim} placeholders lazily at draw time."""
+    return lines
+
+
+FLIGHT_SYS_ITEMS = [
+    ("PLASMA CLUTCH PODS", ("suit", {"turbines"}), [
+        "72 RMF-coil discs distributed over the body -- the suit-scale",
+        "version of the bike's four 350mm clutch rotors.",
+        "",
+        "LOCATION: back grid x30, forearm x12, calf x12, thigh x12,",
+        "helmet ring x6 = 72 pods; PLUS six steering discs (2 palm,",
+        "2 heel, 2 backpack) in the PLASMA part.",
+        "",
+        "Every pod is one {disc_mm}mm disc in a GIMBALED pod housing,",
+        "bayonet-mounted as an LRU ({swap_min}min field swap). Each",
+        "pod face tilts near-horizontal: it pushes the air column",
+        "DOWN (-Y) for lift, splayed outboard per limb group, while",
+        "the gimbal pivots to vector the merged thrust (+/-120deg",
+        "field steering). Palm + heel discs lie flat (repulsor pads).",
+        "",
+        "Each disc pairs an 18-coil 3-phase RMF stator (the field source)",
+        "with a 62%-solid gyroid lattice rotor on magnetic bearings --",
+        "the bike's stator+rotor pair shrunk ~7x and replicated 72x.",
+        "",
+        "Pods phase-lock: the whole array synthesises ONE merged field",
+        "over the suit instead of four separate duct fields.",
+        "",
+        "=== MATH (Main.py CHECK 0, suit scale) ===",
+        "Air-MHD actuator disk over the merged region A = pi*R^2:",
+        "  F = (2*rho*A*P^2)^(1/3) * coupling * k_seed",
+        "  v_i = sqrt(F / (2*rho*A))   (induced wash)",
+        "LIVE  F_dry = {f_dry} N  v_i = {v_i} m/s  mdot = {mdot} kg/s",
+        "Power lever: F ~ P^(2/3);  area lever: F ~ A^(1/3).",
+    ]),
+    ("POD DIGITAL TWIN (EXPLODED)", ("twin", 0), [
+        "ONE pod, exploded: every functional element at true scale.",
+        "",
+        "STACK (bottom -> top):",
+        " 1 bayonet LRU mount + 48V/CAN/water bus  |  2 gimbal ring",
+        " +/-{gimbal}deg + actuator  |  3 lower mag-bearing race",
+        " |  4 LATTICE ROTOR: CF gyroid 62%, 45deg helical channels,",
+        " laminated hub, fixed spindle, 24 trim screws (ISO G2.5)",
+        " |  5 upper bearing race  |  6 RMF stator: 18 coils 3-phase",
+        " |  7 corona ring: 6 emitters ~15eV  |  8 iris seal plate",
+        " 6-leaf  |  9 shell cap + wear plate",
+        "",
+        "=== MATH (per pod, live) ===",
+        "Rotor: m={rotor_g} g, w={w_rads} rad/s, v_tip={v_tip} m/s;",
+        "  sigma={sigma} MPa vs 3.5GPa UTS -> SF {sigma_sf}x;",
+        "  gyro L=I*w={gyro_l} mN*m/s;  G2.5 residual={res_mn} mN",
+        "  (rejected 18% offset would pull {off_n} N).",
+        "Field: B0={b0}T, v_phi={v_phi} m/s caps the jet; lobe=",
+        "  {lobe}x r = {lobe_mm}mm -> 72 lobes merge to {clutch_area} m2.",
+        "Share: P_pod={pod_w} W, F_pod~{pod_f} N (sea level),",
+        "  k_seed={k_seed};  rated {pod_life}h, {swap_min}min swap.",
+        "Spin: rotor + channels animate on 'turbine' group angle.",
+    ]),
+    ("RMF STATOR + LATTICE ROTOR", ("showcase", 15), [
+        "The working pair inside every clutch pod (Main.py core tech).",
+        "",
+        "RMF STATOR: 18 coils, 3-phase drive. Phase-stepping the coils",
+        "synthesises a rotating magnetic field PLUS the travelling",
+        "'snake-swim' ripple -- thrust comes from the FIELD SHAPE,",
+        "not from rotor imbalance (the rejected offset-mass concept).",
+        "",
+        "LATTICE ROTOR: 62%-solid CF gyroid, balanced ISO G2.5 on",
+        "radial+axial magnetic bearings -- replaces the bike's",
+        "'transmission spheres'. Its 45deg helical channels GUIDE",
+        "the coil-made ripple across the disc face (shape-gain <=1).",
+        "",
+        "Ripple speed = travelling-wave speed (rpm-eq {rpm:,}/min).",
+        "",
+        "=== MATH (Main.py CHECK 7) ===",
+        "Travelling magnetic wave (linear-induction / MHD pump):",
+        "  v_phi = f_wave * lambda   f = (rpm/60)*6 arms",
+        "  lambda = 2*pi*r_eff/6   -> v_phi = {v_phi} m/s",
+        "The jet can NEVER exceed v_phi (the wave sources it).",
+        "Rotor stress (solid disc): sigma = rho w^2 r^2 (3+nu)/8",
+        "  = {sigma} MPa vs CF UTS 3.5 GPa -> SF huge at 25mm.",
+        "Sync: zeta = w_ce(B)/nu_ei = {zeta} ({sync_txt}).",
+    ]),
+    ("CORONA IONIZER", ("showcase", 15), [
+        "Seeds the medium with charge carriers -- the clutch can only",
+        "grip what is ionised.",
+        "",
+        "Corona ring: emitter points seed ~{seed_ppm} ppm ions into",
+        "the local medium = current carriers for J x B body force.",
+        "In AIR that seed lets collisional ion-drag accelerate the",
+        "FULL air column (air-breathing, like a rotor / ion-lifter).",
+        "",
+        "In SPACE there is ambient plasma to grip instead (solar",
+        "wind ~6/cm3 at 1AU) -> the same coils become a magsail.",
+        "In TRUE VACUUM there is nothing to grip -> 0 N; the suit",
+        "then burns water reaction mass through the jet (Isp ~2550s).",
+        "",
+        "Budget check: reactor pays jet KE + ionisation cost;",
+        "the budget CLOSES -- momentum flux == thrust, P_jet <= P_in.",
+        "",
+        "=== MATH (Main.py CHECK 0 seed law) ===",
+        "Seed ions are the CURRENT CARRIERS; coupling saturates:",
+        "  k_seed = seed / (seed + 0.4 ppm) = {k_seed} at {seed_ppm} ppm",
+        "Too little seed -> weak grip; too much -> P_ion eats the",
+        "budget (15 eV/ion):  P_reactor = P_jet + P_ion.",
+        "  P_ion = {p_ion} kW  P_jet = {jet_kw} kW   CLOSES.",
+    ]),
+    ("MERGED CLUTCH REGION", ("suit", {"turbines", "plasma"}), [
+        "72 pods each project a ~{lobe}x-radius coupling lobe; the",
+        "lobes merge into ONE ~{clutch_r}m effective clutch radius",
+        "that acts on the full air column around the suit.",
+        "",
+        "BIKE -> SUIT SCALING:",
+        "  bike: 4 x 350mm rotors, merged clutch R = 3.74 m",
+        "  suit: 72 x {disc_mm}mm pods, merged clutch R = {clutch_r} m",
+        "  power: {fusion} kW class on both (fusion cell, not grid)",
+        "",
+        "Actuator-disk physics: ion-drag moves the whole column,",
+        "so thrust scales with AREA, not tip speed -> ~2.1 kN lift",
+        "at sea level (T/W ~1.7 at the 160 kg loaded Mk.VIII).",
+        "",
+        "Mk.VIII coil lobes were enlarged over the Mk.VII baseline",
+        "to hold T/W and magsail strength at the heavier pilot.",
+        "",
+        "=== MATH (Main.py CHECK 9 scaling) ===",
+        "Invert the disk law: P = sqrt(F^3 / (2*rho*A)) -> P ~ 1/sqrt(A).",
+        "  A = pi*{clutch_r}^2 = {clutch_area} m2 (field region, not",
+        "  the spinning disc -> no rotation-stress limit).",
+        "T/W check: F {f_dry} N vs W = {w_n} N  -> T/W = {tw}.",
+        "g_max (air-breathing) = F / (M g0) = {g_max} g.",
+    ]),
+    ("GIMBAL THRUST VECTORING", ("showcase", 15), [
+        "Thrust is internally vectored -- the bike's signature trick,",
+        "scaled to a body-worn drive.",
+        "",
+        "Each clutch pod's disc pivots inside its pod shell on a",
+        "2-axis gimbal (+/-{gimbal}deg), so the pod array AIMS the",
+        "net thrust vector without tilting the wearer's body.",
+        "",
+        "That is how the suit translates, climbs and yaws while the",
+        "pilot stays level and sealed -- no external control",
+        "surfaces, no carried propellant in atmosphere.",
+        "",
+        "CMG gyros in the frame hold attitude while the pod gimbals",
+        "steer the vector; the flight controller splits the demand",
+        "across all 72 pods (per-group throttle + vector mix).",
+        "",
+        "=== MATH (Main.py CHECK 0b) ===",
+        "The plate rides a 2-axis gimbal; thrust points along a UNIT",
+        "vector n aimed by the gimbal, decoupled from body attitude:",
+        "  n = R_yaw . R_pitch . R_roll . [0,1,0] ,  |n| = 1",
+        "  F = T*n + m*g + drag    (|n|=1 -> T unchanged, only aimed)",
+        "Steering costs NO lift -- it tilts the jet, not the body.",
+    ]),
+    ("MAGNETIC BEARINGS + TRIM", ("showcase", 3), [
+        "What keeps the spin hardware frictionless and honest.",
+        "",
+        "Radial + axial ACTIVE magnetic bearings levitate each",
+        "lattice rotor -- no contact, no wear, no lubricant, and",
+        "they REPLACE the concept's 'transmission spheres'.",
+        "",
+        "BALANCE TRIM RING: 24 trim screws hold the rotor at ISO",
+        "G2.5 (~105 N residual force at full ripple speed) -- this",
+        "REPLACES the rejected 18% tungsten offset mass, which",
+        "would pull ~5 MN at speed and shake the suit apart.",
+        "",
+        "Pod electrodes wear as LRUs: rated {pod_life}h each,",
+        "bayonet mount, {swap_min}min field swap per pod.",
+        "",
+        "=== MATH (Main.py CHECK 6 + 7b) ===",
+        "G2.5 residual: F_res = m*G*w ~ grams-class per 25mm disc",
+        "vs the 18% tungsten offset's ~5 MN at 45k rpm (REJECTED).",
+        "Gyro hold: each disc stores L = I*w; tilt torque meets",
+        "  tau = L x Omega  -> stiff 3-axis attitude + steering.",
+        "Phased pods cancel radial shake (sum ~0), thrust-axis",
+        "air jets ADD -> smooth steerable lift.",
+    ]),
+    ("VOYAGE DISCS + WATER JET", ("showcase", 15), [
+        "Backpack array = the long-range drive (Main.py voyage mode).",
+        "",
+        "VACUUM JET: pods run in jet mode and expel ionised water",
+        "at ~{vexh} km/s (Isp ~2550 s). Tank: {prop}kg in the hip",
+        "bladder + {fuel_l}L reserve = dV ~3.7 km/s for orbit",
+        "injection and deep-space maneuvers.",
+        "",
+        "UNDERWATER: the same ducts become waterjets -- ambient",
+        "water IS the reaction mass (intake -> accelerate -> jet),",
+        "the sealed reserve stays untouched. ~934 N swim thrust.",
+        "",
+        "AIR: pure MHD ion-drag on the air column; nothing burns,",
+        "the reactor pays jet KE + ionisation -- budget closes.",
+        "",
+        "Pellet endurance: ~56yr primary + ~28yr backup = ~84yr.",
+        "",
+        "=== MATH (Main.py vacuum-jet + underwater pump) ===",
+        "Vacuum jet (open system, rocket physics):",
+        "  F_jet = 2*eta*P / v_exh   mdot = F/v_exh  Isp = v_exh/g0",
+        "  = {isp} s at {vexh} km/s;  dV = v_exh*ln(m0/mf) = {dv} km/s",
+        "Underwater pump (power-limited):  P = 1/2 rho A v^3,",
+        "  F = rho A v^2  (impeller rating caps per-disc N).",
+        "TRUE VACUUM + dry tank: mdot=0 -> F ~ mN fusion trickle.",
+    ]),
+    ("MAGSAIL -- SOLAR WIND", ("suit", {"plasma"}), [
+        "The interplanetary mode (Main.py sail_boost_profile).",
+        "",
+        "In space plasma the field is FROZEN-IN: the merged clutch",
+        "coils inflate a magnetosphere bubble that drags on the",
+        "solar wind -- the WIND supplies the energy, not the",
+        "reactor. Cd ~3.2, sail radius scales with clutch R.",
+        "",
+        "BOOST: ride the 450 km/s wind outward; gravity + orbit",
+        "integration escapes the Sun (selftest proves v_inf > 0).",
+        "BRAKE: on arrival the same bubble is a magsail against",
+        "the ISM (~0.1/cm3) and decelerates to entry speed.",
+        "",
+        "Mission table (selftest): Alpha Cen, Barnard's, Wolf 359,",
+        "Sirius, TRAPPIST-1 -- boost + coast + ISM-brake times.",
+        "",
+        "=== MATH (Main.py CHECK 1 + 2) ===",
+        "Frozen-in sail: rho = n*m_p,  q = rho v^2 dynamic pressure;",
+        "  F = C_d * q * pi R_mag^2 * grip    (C_d ~3.2 blunt obstacle)",
+        "Inflation: B(R)^2/2mu0 = q  ->  R_mag = k*sqrt(P)/q^(1/4)",
+        "  at 1AU (n=6/cm3, 450 km/s): q = {q_sw} Pa  F_sail = {f_sail} N",
+        "Newton 3 holds: OPEN system, momentum goes to the WIND.",
+    ]),
+    ("D-He3 FUSION CELL", ("showcase", 13), [
+        "The reactor that pays the drive's energy budget honestly.",
+        "",
+        "{fusion} kW continuous, D-He3 aneutronic, sponge-lattice",
+        "core, ~60% direct energy conversion -> electricity, coils",
+        "and battery with no turbine stage.",
+        "",
+        "POWER SPLIT at full throttle: up to ~{fusion_minus}kW to",
+        "the clutch coils, ~800W housekeeping (life, sensors, AI),",
+        "the rest tops the Li-S battery.",
+        "",
+        "ENDURANCE: ~8.3 g/yr pellet burn -> ~56yr primary +",
+        "~28yr backup = ~84yr continuous; fusion is NOT free",
+        "energy -- every joule of jet power is accounted for",
+        "(selftest: jet power <= input power, always).",
+        "",
+        "=== MATH (Main.py CHECK 7b + 11) ===",
+        "Direct conversion: eta_e = 0.6 -> burn rate =",
+        "  P / (eta_e * E_DHe3 / m_react) ~ 8.3 g/yr at {fusion} kW.",
+        "Honest ceiling is THERMAL, not momentum: waste heat",
+        "  Q ~ P_ion + 0.1*P must radiate:  A_rad = Q / (eps*sigma*",
+        "  (T^4 - T0^4))  -- the jet doubles as the radiator in air.",
+        "Hover power (momentum theory): P_hov = W*v_i/FM ~ {hov_kw} kW",
+        "  << {fusion} kW available -> lift is textbook, not exotic.",
+    ]),
+    ("ENVIRONMENT MATRIX // WHERE IT FLIES", ("suit", {"turbines", "plasma"}), [
+        "The SAME hardware flown across every environment in the sim",
+        "(Main.py 'WHY IT FLIES' + stress-test page). Each row is",
+        "computed LIVE through the real plasma-clutch model --",
+        "nothing is asserted by hand.",
+        "",
+        "  environment       regime         thrust      verdict",
+        "{env_matrix}",
+        "",
+        "Read it the way Main.py does: the clutch engages whatever",
+        "MEDIUM surrounds it. Dense air (Earth/Titan) -> kN lift.",
+        "Thin air (Mars/stratosphere) -> honest no-hover. Space",
+        "plasma -> mN-class magsail cruise. Vacuum -> water jet.",
+        "Underwater -> sealed waterjet. Nowhere is it reactionless.",
+        "",
+        "=== MATH (service ceiling, Main.py ceiling check) ===",
+        "Air-breathing F ~ rho^(1/3): thrust equals weight at",
+        "  rho* = rho0*(W/F0)^3 = {ceil_rho} kg/m^3 -> ceiling",
+        "  ~{ceil_km} km (ISA exp profile). Above it: honest limit.",
+        "Dense-atmosphere fix is SMALLER coupling (easy grip), thin-",
+        "atmosphere fix is LARGER coupling -- the merged-region",
+        "geometry (K adaptive lobes) is sized for the worst case.",
+    ]),
+    ("REAL COUPLING // EHD LIMITS", ("showcase", 15), [
+        "The honest page (Main.py 'REAL COUPLING vs IDEAL CEILING').",
+        "",
+        "The kN numbers on the other pages are the IDEAL actuator-",
+        "disk ceiling -- what perfect coupling would give. Real",
+        "ionised-air coupling is ELECTROHYDRODYNAMIC: Coulomb force",
+        "on an ion space-charge, not magic. Three hard caps:",
+        "",
+        "  1 SPACE CHARGE: each stage adds <= k*eps0*E^2/2 of",
+        "    pressure = {ehd_p_pa} Pa at 1 MV/m -> ~{ehd_f_stage} N",
+        "    of thrust per stage over the {clutch_area} m2 region.",
+        "  2 ION SLIP: ions drift before sharing momentum ->",
+        "    F/P = 1/(mu*E) ~ {ehd_f_kw} N/kW (MIT 2018 ionocraft).",
+        "  3 MOMENTUM: F <= (2*rho*A*P^2)^(1/3) -- the ideal disk",
+        "    itself is an upper bound, never exceeded.",
+        "",
+        "STACKING is the real fix: N stages in SERIES add pressure,",
+        "  F ~ (N*A)^(1/3) at fixed power. Hover at the ideal F",
+        "  needs ~{ehd_stages} stacked stages -- this is the honest",
+        "  engineering frontier, not a free lunch.",
+        "",
+        "=== MATH (real-mode estimate, suit scale) ===",
+        "  Real-mode F ~ {ehd_f_kw} N/kW x {jet_kw} kW = {ehd_f_real} N",
+        "  vs ideal ceiling {f_dry} N. The sim flies the IDEAL;",
+        "  the physics notes the gap plainly.",
+    ]),
+    ("NAMED EFFECTS // HONEST 101", ("showcase", 15), [
+        "For the skeptic (Main.py 'HONEST 101' + METHODS->EFFECTS).",
+        "A closed, reactionless drive is impossible -- vibration",
+        "alone with nothing to push on just shakes and heats.",
+        "This drive always pushes on an external MEDIUM and",
+        "consumes reactor power: an OPEN system, momentum",
+        "conserved. Every mechanism is a NAMED textbook effect:",
+        "",
+        "  1 RMF current drive (Blevin-Thonemann / FRC): rotating",
+        "    field drives plasma current in the seed.",
+        "  2 PONDEROMOTIVE force: field 'wobble' pushes charge.",
+        "  3 TRAVELLING-WAVE MHD pump: v_phi = f*lambda sets the",
+        "    max jet speed = {v_phi} m/s live.",
+        "  4 EHD/MHD accelerator (air, Rm<1): ionise + ion-drag,",
+        "    same family as ion-lifter / MPD arcjet.",
+        "  5 FROZEN-IN magnetic sail (space, Rm>>1): field drags",
+        "    the solar wind -- the WIND supplies the energy.",
+        "",
+        "CONCEPT METHODS kept: fusion power, electromagnet, lattice",
+        "disc, helical channels, CMG gyros. REPLACED (internal",
+        "forces net to zero): offset mass -> G2.5 trim ring,",
+        "transmission spheres -> mag bearings, sealed capsule ->",
+        "open flow ducts. --selftest proves momentum flux == thrust",
+        "and P_jet <= P_in on every regime.",
+    ]),
+    ("BUILD FEASIBILITY // VERDICT", ("twin", 0), [
+        "Main.py's build-feasibility ladder, re-run at Mk.VIII suit",
+        "scale -- every subsystem checked against buildable hardware:",
+        "",
+        "  1 ROTOR: 25mm pod tip speed {v_tip} m/s, peak stress",
+        "    {sigma} MPa vs CF UTS 3.5 GPa -> SF {sigma_sf}x. PASS.",
+        "  2 LIFT IS TEXTBOOK: hovering {mass_kg} kg over the",
+        "    {clutch_area} m2 region needs ~{hov_kw} kW (momentum",
+        "    theory, multicopter-identical). {fusion} kW on tap. PASS.",
+        "  3 THRUST/POWER: F/P = {fp} N/kW -- steeper than the heli",
+        "    band (50-120): coupling overhead eats power, but the",
+        "    ~{hov_kw} kW momentum-theory minimum is affordable. PASS.",
+        "  4 THERMAL: waste heat radiates over ~{rad_m2} m2 at 400 K;",
+        "    in air the jet doubles as the radiator. PASS.",
+        "  5 IMBALANCE: G2.5 residual {res_mn} mN vs the rejected",
+        "    18% offset's {off_n} N -> ~1e3x bearing-load fix. PASS.",
+        "  6 POWER: {fusion} kW D-He3 cell in-suit; batteries/fuel",
+        "    cells can't hold the cruise budget. MASS decides. PASS.",
+        "",
+        "VERDICT: rotor/bearing/lift/thrust-power/thermal are",
+        "buildable today; the one frontier item is the kN-class",
+        "ionised-air MHD coupling itself (see EHD LIMITS page).",
+        "Not CAD/FEM validation -- an engineered, honest concept.",
+    ]),
+    ("DRIVE OPERATING SEQUENCE", ("suit", {"turbines", "plasma"}), [
+        "1 POWER-UP:  fusion cell feeds inverters -> 3-phase",
+        "   current in every pod's 18-coil stator -> RMF field.",
+        "2 SPIN-UP:  lattice rotors ride mag bearings to ripple",
+        "   speed (ISO G2.5, ~105 N residual, not 5 MN offset).",
+        "3 SNAKE-SWIM:  coil phase-stepping makes the travelling",
+        "   ripple; 45deg helical channels guide it disc to disc.",
+        "4 IONISE:  corona rings seed ~{seed_ppm} ppm ions -> carriers.",
+        "5 CLUTCH:  J x B on the seed + collisions drag the whole",
+        "   air/water column DOWN out of the pod exhausts ->",
+        "   kN-class lift in atmosphere, waterjets underwater,",
+        "   magsail in space plasma, water jet in true vacuum.",
+        "6 VECTOR:  pod gimbals (+/-{gimbal}deg) aim the vector;",
+        "   body stays level -- the suit IS a sealed craft.",
+        "",
+        "REGIMES:  air-MHD | water-jet | vacuum-jet | sail | 0N",
+        "thrust regime auto-selects on the environment the same",
+        "way Main.py's clutch engages whatever MEDIUM surrounds it.",
+        "",
+        "=== MATH (Main.py CHECK 8 conservation) ===",
+        "OPEN system -- Newton 3 holds everywhere:",
+        "  AIR:  mdot*(2 v_i) == F   (momentum flux = thrust)",
+        "  JET:  F = mdot*v_exh + (p_e-p_a)*A_e   (rocket)",
+        "  SAIL: momentum dumped into ambient plasma.",
+        "  P_jet + P_ion <= P_reactor  (energy budget, eff<=1)",
+        "  v_exh <= v_phi = {v_phi} m/s  (the wave sources the jet)",
+        "VACUUM, no propellant: mdot=0 -> F=0 exactly. No reactionless.",
+    ]),
+    ("FLIGHT MATH // THE 12 CHECKS", ("suit", {"turbines", "plasma", "power"}), [
+        "Main.py's MATH_PAGES, evaluated at Mk.VIII suit scale. Each",
+        "line is also asserted live in --selftest.",
+        "",
+        "0  AIR LIFT + CLOSED BUDGET:  F = (2 rho A P^2)^(1/3) k_seed",
+        "   = {f_dry} N;  P_reactor = P_jet + P_ion = {p_tot} kW.",
+        "0b VECTORING:  n = R_yaw.R_p.R_r.[0,1,0], |n|=1 ->",
+        "   steering costs no lift; body stays level.",
+        "1  SAIL:  F = C_d q pi R^2 = {f_sail} N at 1AU;  n=0 -> F=0.",
+        "2  INFLATION:  R_mag = k sqrt(P)/q^(1/4) (capped).",
+        "3  MOMENTUM: OPEN system; plasma carries the momentum.",
+        "4  ISP/POWER: ambient reaction mass -> Isp effectively",
+        "   unbounded in air; power is the real cost (F/P).",
+        "5  INTERSTELLAR: sail boost ~mg-class to 90 AU; then ISM",
+        "   magsail brake; 1 g rocketry would cost ~GW-class.",
+        "6  GYRO:  L = I w, tau = L x Omega; phased pods cancel shake.",
+        "7  REAL EFFECTS: RMF drive (zeta={zeta}), ponderomotive",
+        "   push, travelling wave v_phi=f*lam={v_phi} m/s, Rm={Rm}.",
+        "7b BUILDABLE: sigma_disc = {sigma} MPa << 3.5 GPa UTS;",
+        "   P_hover {hov_kw} kW << {fusion} kW; F/P = {fp} N/kW.",
+        "8  CONSERVATION: mdot*2v_i==F; P_jet+P_ion<=P_in; v<=v_phi.",
+        "9  SCALING: F~A^(1/3), F~P^(2/3); P needed ~ 1/sqrt(A).",
+        "10 g-CEILING: g_max = F/Mg0 = {g_max} g at this A,P.",
+        "11 THERMAL WALL: A_rad = Q/(eps sigma (T^4-T0^4)); the",
+        "   air jet doubles as radiator (dT = Q/mdot/cp ~ K-class).",
+        "12 SCALE-DOWN: this IS the scale-down case -- bike 3.74m",
+        "   clutch / 4 rotors -> suit 1.35m / 72 pods; P ~ F^1.5/sqrt(A)",
+        "   bites, so the suit keeps fusion, not a battery.",
+    ]),
+]
+
+
+# Operational capability systems -- the SOFTWARE behaviors the suit runs on
+# top of the hardware showcases. Each entry: (name, (render_kind, val), doc).
+# Mirrors FLIGHT_SYS_ITEMS; rendered in the SYSTEMS tab after the showcases.
+CAP_SYS_ITEMS = [
+    ("JUMP ASSIST // 200FT",
+     ("suit", ["middle_layer", "frame", "turbines"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  AI-calculated vertical leap rated {jump_ft} ft. The pilot",
+        "  picks a landing point; the suit charges the DEA leg fibers,",
+        "  computes the ballistic arc, and executes with no pilot",
+        "  overcompensation. Works on Mars/Titan -- trajectory scales",
+        "  with local gravity.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  JumpAssist (flysuit.py):",
+        "  - start_charge(target) -> charging=True, charge ramps",
+        "    dt*3.0 (~0.33s to full). V/J keys in FLIGHT tab.",
+        "  - execute_jump(pos, muscle_force_n, gravity, mass):",
+        "    h = {jump_ft}ft*0.3048*charge + F_muscle*0.1/(M*g);",
+        "    T = 2*sqrt(2h/g) -- DEA leg force adds real height.",
+        "    NaN/garbage inputs -> h clamped 0, jump fizzles.",
+        "  - update_jump(dt): parabola h(t)=4h_p*t(T-t)/T^2.",
+        "  - Landing: archangel membrane + pod downwash brake the",
+        "    last meters; frame damper joints soak touchdown.",
+        "",
+        "=== LIVE STATE ===",
+        "  {jump_state}",
+        "  peak {jump_peak_ft} ft | jumps logged {jump_total}",
+        "  DEA leg boost {muscle_n} N available",
+        "",
+        "From Projectgoal: jump/climb/glide mobility suite.",
+    ])),
+
+    ("DEFENSE AI // MARTIAL REFLEX",
+     ("suit", ["neural", "frame", "outer_armor"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  Auto-reading martial-arts system: the suit watches the",
+        "  threat, picks the response, and moves FOR the pilot --",
+        "  block, evade, or a {punch_lbs} lb counter-punch driven by",
+        "  the DEA arm fibers. Reaction {def_react_ms}ms, far under",
+        "  human reflex (~200ms).",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  DefenseAI state machine (flysuit.py):",
+        "    IDLE --(threat)--> ALERT (50ms assess) --> GUARD",
+        "    (200ms block/evade) --> COUNTER (strike frame) -->",
+        "    NEUTRALIZED --> IDLE. Stance field drives pose.",
+        "  Threat feed: auto_aim.inbound_threats + Spider-Sense",
+        "  prediction; target_dir steers the guard.",
+        "  Punch force: punch_force_lbs set per-tick by the muscle",
+        "  system -- floor 300 lbs, driven to {punch_lbs} lbs rated.",
+        "",
+        "=== LIVE STATE ===",
+        "  {def_status}",
+        "",
+        "=== BRACE REFLEX (see ARMOR tab) ===",
+        "  Blunt-strike path: detect -> joints slam (MR dampers) ->",
+        "  STF spike -> shield up -> 30-deg glance -> pod counter",
+        "  -> frame routes <=85% (90% anchored) impulse to ground.",
+        "  Warhammer 120kN: {war_g}g braced [{war_v}]",
+        "  Siege 600kN anchored: {siege_g}g [{siege_v}]",
+        "",
+        "From Projectgoal: defensive/martial-arts behavior.",
+    ])),
+
+    ("AUTO-AIM // PRECISION FIRE",
+     ("suit", ["neural", "helmet"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  AI fire-control: acquires, tracks, leads, and fires on",
+        "  targets out to {aim_mi} mi including Mach-speed movers.",
+        "  Rated {aim_pct}% first-round hit probability assist;",
+        "  0.2 mrad aim error (~0.8in @ 100m).",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  AutoAimSystem (flysuit.py):",
+        "  - Target3D + 3-axis Kalman prediction per track;",
+        "    up to {max_tracked} simultaneous tracks.",
+        "  - update_threat_priority(): score = (1000/dist) *",
+        "    (1+speed/500) * (1+approach) * iff_mult -- hostile x2,",
+        "    friendly x0 (IFF transponder).",
+        "  - Lead: time-of-flight from muzzle {muzzle} m/s; aim",
+        "    point = pos + vel*tof + 0.5*a*tof^2.",
+        "  - Lock: {lock_ms}ms required before weapons-free; then",
+        "    neural-trigger fires -- auto-fire against high-speed",
+        "    targets when the solution holds.",
+        "  - {mounts} weapon mount points (forearms armed,",
+        "    shoulders/back hardpoints on request).",
+        "",
+        "=== LIVE STATE ===",
+        "  {aim_status}",
+        "",
+        "From Projectgoal: auto-aim, target tracking, auto-fire.",
+    ])),
+
+    ("SPIDER-SENSE // THREAT REFLEX",
+     ("suit", ["neural", "middle_layer", "outer_armor"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  Predictive threat awareness -- the suit reads inbound",
+        "  trajectories (fists, hammers, missiles) 0.2-0.5s early",
+        "  and stages the response BEFORE contact: dodge vector,",
+        "  brace reflex, or countermeasure launch.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  update_spider_sense() in SuitPhysics tick:",
+        "  - Inbound threats get tof_s = dist/closing_speed;",
+        "    tof < window -> dodge_recommended + dodge_vector.",
+        "  - Blunt strike -> brace reflex (see ARMOR dossier):",
+        "    joints slam, STF spikes, shield raised, stance turns",
+        "    30-deg glancing, pods counter-vector, frame strut",
+        "    routes impulse to ground.",
+        "  - strike_breakdown(braced=auto) reads this flag live --",
+        "    unbraced vs braced ratings in the threat table.",
+        "",
+        "=== LIVE STATE ===",
+        "  dodge {dodge} | inbound tracks {inbound}",
+        "  joints locked {jlocked}/20 | STF {stf}",
+        "",
+        "This is the system that neutralizes the warhammer:",
+        "  {war_g}g braced vs {war_g0}g surprised.",
+    ])),
+
+    ("STEALTH // EVASIVE SUITE",
+     ("suit", ["outer_armor"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  Full-spectrum low-observable mode: electrochromic armor",
+        "  tiles match background ({vis_match}% visual), IR signature",
+        "  suppressed {ir_red}%, radar cross-section cut by the RAM",
+        "  ply + panel shaping to {rcs_frac}m2 relative.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  StealthMode.update(dt, supply_frac):",
+        "  - activation_level chases target at stealth_activate_s",
+        "    rate, LIMITED BY POWER -- supply_frac scales what the",
+        "    panels can actually reach.",
+        "  - ir_signature = 1 - level*ir_reduction/100",
+        "    rcs = 1 - level*radar_reduction/100",
+        "    draw = level * {stealth_w}W",
+        "  - toggle() starts a {cool_s}s cooldown on drop-out --",
+        "    you cannot strobe it.",
+        "  - RAM ferrite-CNT ply (ARMOR ply 1) is passive and",
+        "    always on; the panels handle visual/IR.",
+        "",
+        "=== LIVE STATE ===",
+        "  {stealth_status}",
+        "",
+        "From Submarine.py/RTP2.0: evasive detection + signature.",
+    ])),
+
+    ("MAGLEV // ANCHOR MODE",
+     ("suit", ["frame", "outer_armor"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  Electromagnetic boot/gauntlet clamps -- locks the suit",
+        "  to ferromagnetic decks, hulls, and structure. The anchor",
+        "  that turns a THROWN siege blow into HOLDS.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  MaglevMode: surface_attached flag + attach/detach.",
+        "  While attached:",
+        "  - Frame->ground impulse bypass cap 0.85 -> 0.90 in",
+        "    strike_breakdown() -- the strut reaches deck steel.",
+        "  - Traction on metal surfaces (walk a hull in 0-g).",
+        "  - Hover mode on maglev rails where present.",
+        "",
+        "=== LIVE STATE ===",
+        "  {maglev_status}",
+        "",
+        "Strike effect: siege 600kN anchored = {siege_g}g [{siege_v}]",
+        "vs {siege_g0}g braced-only.",
+    ])),
+
+    ("GRAPPLE // WINCH SYSTEM",
+     ("suit", ["outer_armor"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  Fires an anchor dart on a powered winch line -- climb,",
+        "  swing, or yank the suit to a point. Pairs with the pods",
+        "  for pendulum-to-flight transitions.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  GrappleSystem: launch(target) -> anchor check ->",
+        "  reel state machine; line tension feeds back through",
+        "  the muscle system so the reel never over-torques the",
+        "  pilot. Auto-release on load spike or command.",
+        "",
+        "=== LIVE STATE ===",
+        "  {grapple_status}",
+        "",
+        "From Projectgoal: jump/climb/glide mobility suite.",
+    ])),
+
+    ("DIVE + SPACE // SEALED MODES",
+     ("suit", ["helmet", "power", "outer_armor"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  One suit, every pressure regime: vacuum-rated hull seal",
+        "  + rebreather for orbit; pressure-rated seal + ballast",
+        "  management for dives; Mars/Titan atmosphere handling.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  SpaceSystem.update(dt, env): O2 loop, CO2 scrub, cabin",
+        "  kPa hold; plasma pods take over where air thrust dies.",
+        "  DiveSystem.update(dt, depth, rho, g, mass, cabin_kpa):",
+        "  ballast trim + hull-depth rating + decompression watch.",
+        "  LifeSupportSystem holds the human loop through both:",
+        "  O2 %, CO2 ppm, hydration, thermal, medical telemetry.",
+        "",
+        "=== LIVE STATE ===",
+        "  {dive_status}",
+        "  {space_status}",
+        "  {ls_status}",
+        "",
+        "From Projectgoal: life support + all-environment.",
+    ])),
+
+    ("EMERGENCY // SURVIVAL SUITE",
+     ("suit", ["helmet", "wings", "power"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  Layered last-resort systems: auto-parachute on un-",
+        "  commanded freefall, emergency beacon, crew stun/",
+        "  deterrent, and failover that keeps the suit alive when",
+        "  the main loops go down.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  EmergencyParachute: fires on sustained freefall below",
+        "  min-alt with no thrust authority; canopy + reefed open.",
+        "  EmergencyBeacon: burst transmitter on suit-down.",
+        "  StunSystem: non-lethal deterrent, pilot-auth only.",
+        "  MaintenanceSystem + SuitRTOS: subsystem health, virus",
+        "  defense (ROM restore), graceful-degradation ladder --",
+        "  propulsion dies -> membranes + parachute still land you.",
+        "  RegenSystem: self-healing armor polymer + power regen.",
+        "",
+        "=== LIVE STATE ===",
+        "  {chute_status}",
+        "  {maint_status}",
+        "  {regen_status}",
+        "",
+        "From Projectgoal: emergency abort + survivability.",
+    ])),
+
+    ("ACTIVE DEFENSE // COUNTERS",
+     ("suit", ["outer_armor", "plasma", "neural"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  Everything that acts BEFORE the armor is touched:",
+        "  countermeasures vs inbound missiles, deployable tactical",
+        "  shield, {eshield_kj}kJ energy-shield barrier, directed-",
+        "  energy point defense, and the recon drone swarm.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  CountermeasureSystem: flare/chaff launch windows from",
+        "  inbound threat tof_s -- the same feed Spider-Sense uses.",
+        "  TacticalShield (forearm): deploys into the brace reflex",
+        "  as the second strut branch; NIJ IV plate.",
+        "  EnergyShield: bounded impulse shunt ~{eshield_kj}kJ store,",
+        "  deflection + impulse-shaping in strike_breakdown().",
+        "  DirectedEnergyDefense: burns inbound at close range.",
+        "  DroneSwarm: {drone_n} recon drones, launch_all/launch_one",
+        "  + orbit at {drone_rng}km link, {drone_spd}mph dash.",
+        "",
+        "=== LIVE STATE ===",
+        "  {cm_status}",
+        "  {tshield_status}",
+        "  {eshield_status}",
+        "  {drone_status}",
+        "",
+        "From Submarine.py: evasive detection + layered defense.",
+    ])),
+
+    ("VERA 3.0 // AI CO-PILOT",
+     ("suit", ["neural", "helmet"]),
+     "\n".join([
+        "WHAT IT DOES:",
+        "  The co-pilot layer: neural BCI reads intent at the",
+        "  motor cortex, the AI copilot runs flight/defense",
+        "  advisors, and voice commands drive every mode switch.",
+        "  The pilot thinks; the suit sequences.",
+        "",
+        "=== OPERATIONAL CODE ===",
+        "  NeuralInterfaceSystem: EMG/EEG signal quality ->",
+        "  intent decode; neural-trigger feeding auto-aim.",
+        "  AICopilotSystem.update_*: Spider-Sense advisor,",
+        "  JARVIS tactical feed, CORTANA nav/energy management --",
+        "  all read the same SuitState each tick.",
+        "  VoiceCommandSystem: hands-free mode toggles",
+        "  (stealth, maglev, weapons-free) via helmet mic.",
+        "  VisionModeSystem: {vmodes} vision bands overlay the",
+        "  visor (NV/thermal/EM/tactical).",
+        "",
+        "=== LIVE STATE ===",
+        "  {neural_status}",
+        "  {ai_status}",
+        "  {voice_status}",
+        "",
+        "From Projectgoal: autopilot + collision avoidance.",
+    ])),
+]
+
+
 def get_part_info(key):
     """Get rich metadata for a part key from the PART_DB."""
     return PART_DB.get(key, {})
 
 
 # =============================================================================
-# SUIT BUILDER  -- constructs all Part objects for the Mjalnor'MV1.17
+# SUIT BUILDER  -- constructs all Part objects for the MJOLNIR Mk.VIII
 # =============================================================================
 
 def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_kg"]):
     """Build the complete suit model for a given pilot size.
     Returns (parts, turbines_config, cfg). Dimensions are clamped to the
-    rated fit envelope — optimized 6ft2in-6ft10in, subfit down to 5ft0in."""
+    rated fit envelope — design band 6ft4in-6ft4.5in, rated 6ft2in-6ft5in."""
     parts = []
     order = 0
     # Sanitize each input independently — a corrupt weight must not discard a
@@ -2221,12 +3331,12 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     # calibrated anatomy basis (independent of the frame design center)
     s = pilot_height / DIMS["anatomy_ref_height_m"]
 
-    # Girth factor: the one-size-fits-all suit also conforms to pilot build.
-    # Girth scales roughly with sqrt of mass (area-like), clamped to the
-    # frame's physical adjustment range (65 lb slim .. 420 lb heavy pilot).
+    # Girth factor: the suit also conforms to pilot build. Girth scales
+    # roughly with sqrt of mass (area-like), clamped to the frame's
+    # physical adjustment range (176 lb lean .. 330 lb heavy pilot).
     w_ratio = pilot_weight / DIMS["ref_weight_kg"]
-    # sqrt girth law across the full rated pilot range (29.5-190.5 kg):
-    # sqrt(0.371)=0.61 .. sqrt(2.40)=1.55 — clamp keeps extremes sane
+    # sqrt girth law across the rated pilot range (80-150 kg):
+    # sqrt(0.69)=0.83 .. sqrt(1.30)=1.14 — clamp keeps extremes sane
     girth = math.sqrt(max(0.36, min(2.45, w_ratio)))
 
     # Key body measurements
@@ -2235,9 +3345,9 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     forearm = seg["forearm"]
     thigh = seg["thigh"]
     shin = seg["shin"]
-    shoulder_w = seg["shoulder_w"] * 1.12  # slim fit: arms sit flush at torso edge
-    hip_w = seg["hip_w"] * 1.08 * girth
-    chest_d = seg["chest_d"] * 1.20 * girth
+    shoulder_w = seg["shoulder_w"] * 1.10  # Mjolnir: ~0.75m pauldron span
+    hip_w = seg["hip_w"] * 1.05 * girth    # Spartan narrow waist
+    chest_d = seg["chest_d"] * 1.25 * girth  # assault barrel chest
 
     # Layer thicknesses — accumulative stack: every layer shares the SAME base
     # profile and sits exactly its cumulative thickness above the body surface
@@ -2253,6 +3363,11 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     # not chest_d (a front/back depth) -- chest_d misused as a width radius
     # produced a 0.9m-wide barrel torso.
     tw = max(shoulder_w * 0.5, hip_w * 0.5)
+
+    # Leg centre offset: where each leg hangs below the pelvis. 0.25*hip_w
+    # put the greaves ~2cm apart and they rendered as one merged column --
+    # the Mjolnir power stance plants the legs under the hip joints.
+    leg_x = hip_w * 0.48   # power stance: leg centres must clear leg_sh_top
 
     def _torso_radii(y, r_sh, r_wa, r_hip):
         """Half-width (x) and half-depth (z) of a _smooth_torso shell at
@@ -2271,7 +3386,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
             r = r_sh * 0.92 + (r_sh - r_sh * 0.92) * ((t - 0.72) / 0.16)
         else:
             r = r_sh + (r_sh * 0.38 - r_sh) * ((t - 0.88) / 0.12)
-        return r * 0.82, r * 0.45
+        return r * 0.84, r * 0.52  # Mjolnir: wider + deeper barrel torso
 
     # ---- 1. INNER LAYER: sensor suit (skin-tight base) ----
     # Smooth form-fitting base layer, visible at armor gaps
@@ -2292,7 +3407,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     # legs (smooth tapered, extending downward from hip)
     for sx in (1, -1):
         v, f = _smooth_limb(0.060 * s * girth, 0.048 * s * girth, 0, -(thigh + shin), seg=16)
-        v = _translate(v, (sx * hip_w * 0.25, -torso_len/2 - 0.02, 0))
+        v = _translate(v, (sx * leg_x, -torso_len/2 - 0.02, 0))
         inner_meshes.append(Mesh(v, f, C_INNER, name=f"inner_leg_{sx}"))
     # hands (wrist -> fingertip) inside the gauntlets
     for sx in (1, -1):
@@ -2306,7 +3421,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     foot_len = seg["foot"]
     for sx in (1, -1):
         fy = -(torso_len/2 + 0.02 + thigh + shin) - seg["sole"] * 0.5
-        v, f = _box(sx * hip_w * 0.25, fy, foot_len * 0.28,
+        v, f = _box(sx * leg_x, fy, foot_len * 0.28,
                     0.055 * s * girth, seg["sole"], foot_len * 0.72)
         inner_meshes.append(Mesh(v, f, C_INNER, name=f"inner_foot_{sx}"))
     # EMG sensor grid (visible dots on inner suit at key muscle attachment points)
@@ -2348,8 +3463,8 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         # Leg capillary lines
         for ci in range(2):
             cz = (ci - 0.5) * 0.025
-            v, f = _panel_line(sx * hip_w * 0.25 + cz, -torso_len/2 - 0.02, 0,
-                               sx * hip_w * 0.25 + cz, -torso_len/2 - 0.02 - (thigh + shin), 0,
+            v, f = _panel_line(sx * leg_x + cz, -torso_len/2 - 0.02, 0,
+                               sx * leg_x + cz, -torso_len/2 - 0.02 - (thigh + shin), 0,
                                width=0.0008)
             inner_meshes.append(Mesh(v, f, C_ACCENT, name=f"cap_leg_{sx}_{ci}", emissive=True))
     parts.append(Part("inner_suit", "Inner Sensor Suit (spandex-nylon + EMG)",
@@ -2567,7 +3682,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
 
     # Helper: transform leg-local point to world
     def _leg_pt(sx, lx, ly, lz):
-        return (lx + sx * hip_w * 0.25, ly - torso_len/2 - 0.02, lz)
+        return (lx + sx * leg_x, ly - torso_len/2 - 0.02, lz)
 
     leg_r_top = 0.060 * s * girth + t_inner
     leg_r_bot = 0.048 * s * girth + t_inner
@@ -2657,13 +3772,35 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         middle_meshes.append(Mesh(v, f, C_FIBER, name=f"sternocleid_{sx}", emissive=True))
     # Faraday shielding + power bus (thin, visible at gaps)
     faraday_meshes = []
-    # Thin faraday at waist gap (angular, matching inner layer shape)
+    # Full-body conformal mesh (thin copper-graphene film over the muscle
+    # layer -- coverage is whole body except face/hands, embedded so it
+    # only shows at gaps or in layer isolation)
     r_far_shoulder = tw * 0.92 + t_inner + t_middle
     r_far_waist = tw * 0.50 + t_inner + t_middle
     r_far_hip = tw * 0.55 + t_inner + t_middle
     v, f = _smooth_torso(r_far_shoulder, r_far_waist, r_far_hip,
-                          -torso_len * 0.08, torso_len * 0.08, seg=12)
-    faraday_meshes.append(Mesh(v, f, C_FARADAY, name="faraday_waist"))
+                         -torso_len/2 - 0.01, torso_len/2 - 0.02, seg=14)
+    faraday_meshes.append(Mesh(v, f, C_FARADAY, name="faraday_torso"))
+    # Arm sleeves (thin mesh wraps)
+    for sx in (1, -1):
+        v, f = _smooth_limb(0.042 * s * girth + t_inner + t_middle,
+                            0.034 * s * girth + t_inner + t_middle,
+                            0, -(upper_arm + forearm), seg=12)
+        v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
+        v = _translate(v, (sx * shoulder_w * 0.5, 0.05, 0))
+        faraday_meshes.append(Mesh(v, f, C_FARADAY, name=f"faraday_arm_{sx}"))
+    # Leg sleeves
+    for sx in (1, -1):
+        v, f = _smooth_limb(0.062 * s * girth + t_inner + t_middle,
+                            0.050 * s * girth + t_inner + t_middle,
+                            0, -(thigh + shin), seg=12)
+        v = _translate(v, (sx * leg_x, -torso_len/2 - 0.02, 0))
+        faraday_meshes.append(Mesh(v, f, C_FARADAY, name=f"faraday_leg_{sx}"))
+    # Neck collar (stops at the helmet ring -- face/hands unshielded)
+    v, f = _smooth_limb(0.046 * s + t_inner + t_middle,
+                        0.054 * s + t_inner + t_middle,
+                        torso_len/2 - 0.02, torso_len/2 + 0.04, seg=12)
+    faraday_meshes.append(Mesh(v, f, C_FARADAY, name="faraday_neck"))
     # Power bus routing (visible cable conduits along frame)
     power_bus_meshes = []
     bus_r = 0.003
@@ -2721,13 +3858,30 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     # ---- 3. INTERMEDIATE LAYER: auxetic metamaterial ----
     # Thin, only visible at joint gaps between armor plates
     inter_meshes = []
-    # Thin auxetic at waist/joint gaps (angular, matching inner layer)
+    # Full-body conformal auxetic film -- tongue-and-groove panels between
+    # muscle and armor, embedded so it only shows at joint gaps or in
+    # layer isolation (coverage: full body)
     r_inter_shoulder = tw * 0.92 + t_inner + t_middle + t_faraday
     r_inter_waist = tw * 0.50 + t_inner + t_middle + t_faraday
     r_inter_hip = tw * 0.55 + t_inner + t_middle + t_faraday
     v, f = _smooth_torso(r_inter_shoulder, r_inter_waist, r_inter_hip,
-                          -torso_len * 0.05, torso_len * 0.05, seg=12)
-    inter_meshes.append(Mesh(v, f, C_INTERMED, name="auxetic_waist_gap"))
+                         -torso_len/2 + 0.01, torso_len/2 - 0.03, seg=14)
+    inter_meshes.append(Mesh(v, f, C_INTERMED, name="auxetic_torso"))
+    # Arm sleeves (panel segments)
+    for sx in (1, -1):
+        v, f = _smooth_limb(0.044 * s * girth + t_inner + t_middle,
+                            0.036 * s * girth + t_inner + t_middle,
+                            0, -(upper_arm + forearm), seg=12)
+        v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
+        v = _translate(v, (sx * shoulder_w * 0.5, 0.05, 0))
+        inter_meshes.append(Mesh(v, f, C_INTERMED, name=f"auxetic_arm_{sx}"))
+    # Leg sleeves
+    for sx in (1, -1):
+        v, f = _smooth_limb(0.064 * s * girth + t_inner + t_middle,
+                            0.052 * s * girth + t_inner + t_middle,
+                            0, -(thigh + shin), seg=12)
+        v = _translate(v, (sx * leg_x, -torso_len/2 - 0.02, 0))
+        inter_meshes.append(Mesh(v, f, C_INTERMED, name=f"auxetic_leg_{sx}"))
     # Hex cells at elbow gaps
     hex_r = 0.010 * s
     for sx in (1, -1):
@@ -2746,7 +3900,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         for si in range(5):
             sa = 2 * math.pi * si / 5
             v, f = _solid_cylinder(hex_r * 0.8, -0.001, 0.001, seg=6)
-            v = _translate(v, (sx * hip_w * 0.25 + r_leg_gap * math.cos(sa),
+            v = _translate(v, (sx * leg_x + r_leg_gap * math.cos(sa),
                               ky, r_leg_gap * math.sin(sa)))
             inter_meshes.append(Mesh(v, f, C_INTERMED_DK, name=f"aux_knee_{sx}_{si}"))
     parts.append(Part("intermediate", "Intermediate: Foam-Filled Auxetic Metamaterial",
@@ -2817,176 +3971,198 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
             f.append((j * n + nx, N + j * n + nx, N + (j + 1) * n + nx, (j + 1) * n + nx))
         return v, f
 
+    # Mark VIII limb-shell radii — heavy assault sleeves/greaves.
+    # These are THE outer armor surface radii; every plate, groove, turbine
+    # and band placed on a limb references these so offsets never drift.
+    arm_sh_top = 0.058 * s * girth + t_total   # upper-arm / bicep surface
+    arm_sh_bot = 0.048 * s * girth + t_total   # forearm surface
+    leg_sh_top = 0.080 * s * girth + t_total   # thigh surface (canon bulk)
+    leg_sh_bot = 0.068 * s * girth + t_total   # shin surface
+
     # Arm shells — smooth tapered cylinders, no flattening
-    # Ultra-slim stacking: armor surface = limb skin radius + full layer stack
     for sx in (1, -1):
-        v, f = _smooth_limb(0.040 * s * girth + t_total, 0.032 * s * girth + t_total,
+        v, f = _smooth_limb(arm_sh_top, arm_sh_bot,
                             0, -(upper_arm + forearm), seg=20,
                             taper_profile=[1.0, 0.97, 0.92, 0.87, 0.84, 0.82])
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
         v = _translate(v, (sx * shoulder_w * 0.5, 0.05, 0))
         outer_meshes.append(Mesh(v, f, C_OUTER, name=f"shell_arm_{sx}"))
 
-    # Leg shells — smooth tapered cylinders, no flattening
+    # Leg shells — heavy Mjolnir greaves, smooth tapered cylinders
     for sx in (1, -1):
-        v, f = _smooth_limb(0.060 * s * girth + t_total, 0.048 * s * girth + t_total,
+        v, f = _smooth_limb(leg_sh_top, leg_sh_bot,
                             0, -(thigh + shin) - 0.02, seg=20,
                             taper_profile=[1.0, 0.97, 0.92, 0.87, 0.83, 0.80])
-        v = _translate(v, (sx * hip_w * 0.25, -torso_len/2 - 0.02, 0))
+        v = _translate(v, (sx * leg_x, -torso_len/2 - 0.02, 0))
         outer_meshes.append(Mesh(v, f, C_OUTER, name=f"shell_leg_{sx}"))
 
-    # Neck shell — smooth collar connecting torso to helmet
-    v, f = _smooth_limb(0.036 * s + t_total, 0.044 * s + t_total, torso_len/2 - 0.02, torso_len/2 + 0.06, seg=18)
-    outer_meshes.append(Mesh(v, f, C_OUTER, name="shell_neck"))
+    # Neck shell — dark techsuit collar connecting torso to helmet
+    v, f = _smooth_limb(0.048 * s + t_total, 0.058 * s + t_total, torso_len/2 - 0.02, torso_len/2 + 0.06, seg=18)
+    outer_meshes.append(Mesh(v, f, C_INNER, name="shell_neck"))
 
-    # Hand/glove shells — sealed gauntlets covering wrist to fingertip
-    # (seg["hand"] long), tilted with the arm like inner_arm
+    # Hand/glove shells — armoured gauntlets covering wrist to fingertip
+    # (seg["hand"] long), tilted with the arm like inner_arm; canon gloves
+    # read near-black under the forearm plates
     for sx in (1, -1):
         wrist_local = -(upper_arm + forearm)
-        v, f = _smooth_limb(0.030 * s * girth + t_total, 0.019 * s * girth + t_total,
+        v, f = _smooth_limb(0.047 * s * girth + t_total, 0.034 * s * girth + t_total,
                             wrist_local + 0.02, wrist_local - seg["hand"], seg=14)
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
         v = _translate(v, (sx * shoulder_w * 0.5, 0.05, 0))
-        outer_meshes.append(Mesh(v, f, C_OUTER, name=f"shell_glove_{sx}"))
+        outer_meshes.append(Mesh(v, f, C_INNER, name=f"shell_glove_{sx}"))
 
-    # Shoulder joint covers (conformal, within 1-inch profile)
+    # Shoulder joint covers — dark techsuit under the pauldron cap
     for sx in (1, -1):
-        v, f = _sphere(0.020 * s * girth + t_total, seg=14)
+        v, f = _sphere(0.040 * s * girth + t_total, seg=14)
         v = _translate(v, (sx * shoulder_w * 0.5, 0.05, 0))
-        outer_meshes.append(Mesh(v, f, C_OUTER_MID, name=f"shoulder_joint_{sx}"))
+        outer_meshes.append(Mesh(v, f, C_INNER, name=f"shoulder_joint_{sx}"))
 
-    # Hip joint covers (conformal, within 1-inch profile)
+    # Hip joint covers — dark techsuit inner hip
     for sx in (1, -1):
-        v, f = _sphere(0.018 * s * girth + t_total, seg=14)
-        v = _translate(v, (sx * hip_w * 0.25, -torso_len/2 - 0.02, 0))
-        outer_meshes.append(Mesh(v, f, C_OUTER_MID, name=f"hip_joint_{sx}"))
+        v, f = _sphere(0.034 * s * girth + t_total, seg=14)
+        v = _translate(v, (sx * leg_x, -torso_len/2 - 0.02, 0))
+        outer_meshes.append(Mesh(v, f, C_INNER, name=f"hip_joint_{sx}"))
 
-    # Boot/foot shells — sealed boots; ankle joint sits seg["sole"] above
-    # the ground plane, boot wraps ankle-to-sole plus armor sole stack
+    # Boot/foot shells — heavy assault boots; ankle joint sits seg["sole"]
+    # above the ground plane, boot wraps ankle-to-sole plus armor sole stack
     for sx in (1, -1):
         ankle_y = -(torso_len/2 + 0.02 + thigh + shin)
         by = ankle_y - seg["sole"] * 0.45
-        v, f = _armor_plate(sx * hip_w * 0.25, by, 0.02,
-                            0.10 * s, seg["sole"] * 1.35, 0.05 * s + t_total,
+        v, f = _armor_plate(sx * leg_x, by, 0.02,
+                            0.16 * s, seg["sole"] * 1.45, 0.09 * s + t_total,
                             chamfer=0.008, taper=0.006)
         outer_meshes.append(Mesh(v, f, C_OUTER, name=f"shell_boot_{sx}"))
 
-    # --- ARMOR DETAIL (flush panels + panel line grooves, reference style) ---
-    # Chest plate (conformal wrap, sits on the shell surface)
-    v, f = _conformal_plate(0.05 - torso_len * 0.175, 0.05 + torso_len * 0.175,
-                            shoulder_w * 0.30, side=1.0, th=0.004)
+    # --- ARMOR DETAIL (chunky Mjolnir plates + dark recess grooves) ---
+    # Chest plate (broad assault cuirass, conformal wrap on the shell —
+    # rises to the armoured collar like the Mjolnir chest plate)
+    v, f = _conformal_plate(0.05 - torso_len * 0.175, 0.05 + torso_len * 0.36,
+                            shoulder_w * 0.46, side=1.0, th=0.012)
     outer_meshes.append(Mesh(v, f, C_OUTER_MID, name="chest_plate_detail"))
-    # Chest center ridge (subtle)
-    v, f = _armor_plate(0, 0.05, _shell_z(0.05) + 0.004, 0.010, torso_len * 0.25, 0.003,
-                        chamfer=0.002, taper=0.002)
+    # Chest center ridge (assault prow)
+    v, f = _armor_plate(0, 0.05, _shell_z(0.05) + 0.008, 0.016, torso_len * 0.30, 0.008,
+                        chamfer=0.003, taper=0.003)
     outer_meshes.append(Mesh(v, f, C_OUTER_HL, name="chest_ridge"))
-    # Arc reactor / chest emblem
-    v, f = _sphere(0.012, seg=12)
-    v = _translate(v, (0, 0.05, _shell_z(0.05) + 0.006))
+    # Fusion-status emblem (small gold lens on the cuirass)
+    v, f = _sphere(0.014, seg=12)
+    v = _translate(v, (0, 0.05, _shell_z(0.05) + 0.014))
     outer_meshes.append(Mesh(v, f, C_VISOR_GLOW, name="arc_reactor", emissive=True))
-    v, f = _torus(0.014, 0.003, seg_major=16, seg_minor=4)
-    v = _translate(v, (0, 0.05, _shell_z(0.05) + 0.008))
+    v, f = _torus(0.016, 0.003, seg_major=16, seg_minor=4)
+    v = _translate(v, (0, 0.05, _shell_z(0.05) + 0.016))
     outer_meshes.append(Mesh(v, f, C_ACCENT, name="arc_reactor_ring", emissive=True))
 
-    # Upper chest panels (left/right split, subtle)
+    # Upper chest plates (left/right split, heavy assault cuirass lobes)
     for sx in (1, -1):
-        v, f = _armor_plate(sx * shoulder_w * 0.20, 0.08, _shell_z(0.08, shoulder_w * 0.20),
-                            shoulder_w * 0.30, torso_len * 0.15, 0.003,
-                            chamfer=0.003, taper=0.005)
+        v, f = _armor_plate(sx * shoulder_w * 0.22, 0.08, _shell_z(0.08, shoulder_w * 0.22),
+                            shoulder_w * 0.38, torso_len * 0.18, 0.008,
+                            chamfer=0.004, taper=0.007)
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"upper_chest_panel_{sx}"))
 
-    # Back plate (conformal wrap)
-    v, f = _conformal_plate(-0.05 - torso_len * 0.175, -0.05 + torso_len * 0.175,
-                            shoulder_w * 0.30, side=-1.0, th=0.004)
+    # Back plate (conformal wrap, rises to the collar)
+    v, f = _conformal_plate(-0.05 - torso_len * 0.175, -0.05 + torso_len * 0.36,
+                            shoulder_w * 0.46, side=-1.0, th=0.012)
     outer_meshes.append(Mesh(v, f, C_OUTER_MID, name="back_plate_detail"))
 
-    # Abdomen detail (flush segmented panels with grooves between)
-    for i in range(3):
+    # Abdomen detail — dark armoured-techsuit midsection (canon: the flex
+    # suit shows between cuirass and belt; kept dark-olive, not void black)
+    for i in range(2):
         ay = -0.02 - i * 0.035
-        v, f = _conformal_plate(ay - 0.0125, ay + 0.0125, hip_w * 0.30,
-                                side=1.0, th=0.003)
-        outer_meshes.append(Mesh(v, f, C_OUTER_LT if i % 2 == 0 else C_OUTER_MID,
+        v, f = _conformal_plate(ay - 0.014, ay + 0.014, hip_w * 0.30,
+                                side=1.0, th=0.007)
+        outer_meshes.append(Mesh(v, f, C_INTERMED_DK,
                                  name=f"abdomen_panel_{i}"))
 
-    # Codpiece / pelvic armor
-    v, f = _armor_plate(0, -torso_len/2 + 0.02, _shell_z(-torso_len/2 + 0.02),
-                        hip_w * 0.34, 0.04, 0.006, chamfer=0.003, taper=0.004)
+    # Codpiece / pelvic armor (heavy Mjolnir cod, tall enough to meet the belt)
+    v, f = _armor_plate(0, -torso_len/2 + 0.03, _shell_z(-torso_len/2 + 0.03),
+                        hip_w * 0.50, 0.075, 0.014, chamfer=0.004, taper=0.005)
     outer_meshes.append(Mesh(v, f, C_OUTER_LT, name="codpiece"))
 
-    # Belt / waist armor ring
+    # Belt / waist armor ring (wide utility band framing the dark abs)
     v, f = _armor_plate(0, -torso_len * 0.15, _shell_z(-torso_len * 0.15),
-                        hip_w * 0.72, 0.03, 0.005, chamfer=0.003, taper=0.003)
+                        hip_w * 0.95, 0.055, 0.011, chamfer=0.004, taper=0.004)
     outer_meshes.append(Mesh(v, f, C_OUTER_MID, name="belt_plate"))
 
-    # Shoulder pauldrons (conformal, within 1-inch profile)
+    # Shoulder pauldrons — THE Mjolnir signature: huge faceted angular caps
     for sx in (1, -1):
-        v, f = _pauldron(0.018 * s * girth + t_total, sx * shoulder_w * 0.52, 0.07, 0.020, seg=14)
+        v, f = _pauldron(0.085 * s * girth + t_total, sx * shoulder_w * 0.55,
+                         0.085, 0.0, seg=16)
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"pauldron_{sx}"))
         # Pauldron rim accent (dark groove at base of pauldron)
-        v, f = _panel_line(sx * shoulder_w * 0.40, 0.04, 0.045,
-                           sx * shoulder_w * 0.55, 0.04, 0.045, width=0.002)
+        v, f = _panel_line(sx * shoulder_w * 0.38, 0.03, 0.05,
+                           sx * shoulder_w * 0.58, 0.03, 0.05, width=0.003)
         outer_meshes.append(Mesh(v, f, C_OUTER_DK, name=f"pauldron_rim_{sx}"))
 
-    # Knee armor (conformal domes, within 1-inch profile)
+    # Knee armor (heavy faceted domes)
     for sx in (1, -1):
-        v, f = _pauldron(0.018 * s * girth + t_total, sx * hip_w * 0.25,
-                         -torso_len/2 - 0.02 - thigh, 0.055, seg=12)
+        v, f = _pauldron(0.048 * s * girth + t_total, sx * leg_x,
+                         -torso_len/2 - 0.02 - thigh, 0.075, seg=14)
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"knee_plate_{sx}"))
 
-    # Bicep contour panels (subtle raised detail on upper arm)
+    # Bicep plates (heavy assault upper-arm armor)
     for sx in (1, -1):
         by = 0.05 - upper_arm * 0.4
-        arm_surf = 0.040 * s * girth + t_total
-        v, f = _armor_plate(sx * shoulder_w * 0.5, by, arm_surf * 0.92,
-                            0.05, upper_arm * 0.5, 0.003,
-                            chamfer=0.003, taper=0.004)
+        arm_surf = arm_sh_top
+        v, f = _armor_plate(sx * shoulder_w * 0.5, by, arm_surf * 0.96,
+                            0.068, upper_arm * 0.55, 0.008,
+                            chamfer=0.004, taper=0.005)
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"bicep_panel_{sx}"))
         # Tricep panel (back of upper arm)
-        v, f = _armor_plate(sx * shoulder_w * 0.5, by, -arm_surf * 0.92,
-                            0.05, upper_arm * 0.5, 0.003,
-                            chamfer=0.003, taper=0.004)
+        v, f = _armor_plate(sx * shoulder_w * 0.5, by, -arm_surf * 0.96,
+                            0.068, upper_arm * 0.55, 0.008,
+                            chamfer=0.004, taper=0.005)
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
         outer_meshes.append(Mesh(v, f, C_OUTER_MID, name=f"tricep_panel_{sx}"))
 
-    # Forearm armor plate (larger, more defined)
+    # Forearm armor plates (chunky Mjolnir bracers)
     for sx in (1, -1):
         fy = 0.05 - upper_arm - forearm * 0.4
-        fa_surf = 0.034 * s * girth + t_total
-        v, f = _armor_plate(sx * shoulder_w * 0.5, fy, fa_surf * 0.95,
-                            0.05, forearm * 0.6, 0.004,
-                            chamfer=0.003, taper=0.005)
+        fa_surf = arm_sh_bot
+        # Inner-arm techsuit strip — black flex suit between bicep/forearm
+        v, f = _armor_plate(sx * (shoulder_w * 0.5 - arm_surf - 0.002),
+                            0.05 - upper_arm * 0.5 - forearm * 0.3, 0.0,
+                            0.006, upper_arm * 0.55 + forearm * 0.55, 0.065,
+                            chamfer=0.002, taper=0.001)
+        outer_meshes.append(Mesh(v, f, C_INNER, name=f"arm_inner_{sx}"))
+        v, f = _armor_plate(sx * shoulder_w * 0.5, fy, fa_surf * 0.96,
+                            0.085, forearm * 0.65, 0.011,
+                            chamfer=0.004, taper=0.006)
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"forearm_plate_{sx}"))
 
-    # Thigh contour panels (front detail)
+    # Thigh plates (heavy Mjolnir thigh armor)
     for sx in (1, -1):
         ty = -torso_len/2 - 0.02 - thigh * 0.4
-        thigh_surf = 0.060 * s * girth + t_total
-        v, f = _armor_plate(sx * hip_w * 0.25, ty, thigh_surf * 0.95,
-                            0.07, thigh * 0.5, 0.004,
-                            chamfer=0.003, taper=0.004)
+        thigh_surf = leg_sh_top
+        v, f = _armor_plate(sx * leg_x, ty, thigh_surf * 0.96,
+                            0.12, thigh * 0.55, 0.011,
+                            chamfer=0.004, taper=0.005)
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"thigh_panel_{sx}"))
         # Thigh side panel
-        v, f = _armor_plate(sx * (hip_w * 0.25 + thigh_surf + 0.002), ty, 0.0,
-                            0.04, thigh * 0.5, 0.003,
-                            chamfer=0.002, taper=0.003)
+        v, f = _armor_plate(sx * (leg_x + thigh_surf + 0.004), ty, 0.0,
+                            0.058, thigh * 0.55, 0.008,
+                            chamfer=0.003, taper=0.004)
         outer_meshes.append(Mesh(v, f, C_OUTER_MID, name=f"thigh_side_{sx}"))
+        # Inner-thigh dark hint — thin recess, not a floating strip
+        v, f = _armor_plate(sx * (leg_x - thigh_surf - 0.001), ty, 0.0,
+                            0.003, thigh * 0.40, 0.040,
+                            chamfer=0.001, taper=0.0)
+        outer_meshes.append(Mesh(v, f, C_INNER, name=f"thigh_inner_{sx}"))
 
-    # Shin armor plates (front detail)
+    # Shin armor plates (heavy Mjolnir greaves)
     for sx in (1, -1):
         sy = -torso_len/2 - 0.02 - thigh - shin * 0.4
-        shin_surf = 0.046 * s * girth + t_total
-        v, f = _armor_plate(sx * hip_w * 0.25, sy, shin_surf * 0.95,
-                            0.06, shin * 0.5, 0.004,
-                            chamfer=0.003, taper=0.004)
+        shin_surf = leg_sh_bot
+        v, f = _armor_plate(sx * leg_x, sy, shin_surf * 0.96,
+                            0.10, shin * 0.55, 0.011,
+                            chamfer=0.004, taper=0.005)
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"shin_plate_{sx}"))
 
-    # Hip armor plates (flush)
+    # Hip armor plates (heavy flanks)
     for sx in (1, -1):
         v, f = _armor_plate(sx * hip_w * 0.30, -torso_len/2 - 0.04,
                             _shell_z(-torso_len/2 - 0.04, hip_w * 0.30),
-                            0.045, 0.05, 0.005, chamfer=0.003, taper=0.003)
+                            0.065, 0.065, 0.011, chamfer=0.004, taper=0.004)
         outer_meshes.append(Mesh(v, f, C_OUTER_LT, name=f"hip_plate_{sx}"))
 
     # Collar/neck armor ring (smooth transition from neck to shoulders)
@@ -3036,7 +4212,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
 
     # Arm panel lines (horizontal grooves at elbow, forearm)
     for sx in (1, -1):
-        arm_r_surf = 0.040 * s * girth + t_total
+        arm_r_surf = arm_sh_top
         # Elbow joint line
         ey = 0.05 - upper_arm
         v, f = _panel_line(sx * (shoulder_w * 0.5 - 0.03), ey, arm_r_surf * 0.92,
@@ -3045,7 +4221,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         outer_meshes.append(Mesh(v, f, C_OUTER_DK, name=f"elbow_line_{sx}"))
         # Forearm panel line
         fy = 0.05 - upper_arm - forearm * 0.5
-        fa_r_surf = 0.034 * s * girth + t_total
+        fa_r_surf = arm_sh_bot
         v, f = _panel_line(sx * (shoulder_w * 0.5 - 0.025), fy, fa_r_surf * 0.92,
                            sx * (shoulder_w * 0.5 + 0.025), fy, fa_r_surf * 0.92, width=0.0015)
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
@@ -3059,25 +4235,25 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
 
     # Leg panel lines (horizontal grooves at knee, shin)
     for sx in (1, -1):
-        thigh_r_surf = 0.060 * s * girth + t_total
-        shin_r_surf = 0.046 * s * girth + t_total
+        thigh_r_surf = leg_sh_top
+        shin_r_surf = leg_sh_bot
         # Knee joint line
         ky = -torso_len/2 - 0.02 - thigh
-        v, f = _panel_line(sx * (hip_w * 0.25 - 0.03), ky, thigh_r_surf * 0.92,
-                           sx * (hip_w * 0.25 + 0.03), ky, thigh_r_surf * 0.92, width=0.002)
+        v, f = _panel_line(sx * (leg_x - 0.03), ky, thigh_r_surf * 0.92,
+                           sx * (leg_x + 0.03), ky, thigh_r_surf * 0.92, width=0.002)
         outer_meshes.append(Mesh(v, f, C_OUTER_DK, name=f"knee_line_{sx}"))
         # Shin panel line
         sy = -torso_len/2 - 0.02 - thigh - shin * 0.4
-        v, f = _panel_line(sx * (hip_w * 0.25 - 0.025), sy, shin_r_surf * 0.92,
-                           sx * (hip_w * 0.25 + 0.025), sy, shin_r_surf * 0.92, width=0.0015)
+        v, f = _panel_line(sx * (leg_x - 0.025), sy, shin_r_surf * 0.92,
+                           sx * (leg_x + 0.025), sy, shin_r_surf * 0.92, width=0.0015)
         outer_meshes.append(Mesh(v, f, C_OUTER_DK, name=f"shin_line_{sx}"))
         # Thigh accent line (vertical)
-        v, f = _panel_line(sx * hip_w * 0.25, -torso_len/2 - 0.04, thigh_r_surf + 0.001,
-                           sx * hip_w * 0.25, -torso_len/2 - 0.04 - thigh * 0.7, thigh_r_surf + 0.001, width=0.0015)
+        v, f = _panel_line(sx * leg_x, -torso_len/2 - 0.04, thigh_r_surf + 0.001,
+                           sx * leg_x, -torso_len/2 - 0.04 - thigh * 0.7, thigh_r_surf + 0.001, width=0.0015)
         outer_meshes.append(Mesh(v, f, C_ACCENT, name=f"thigh_accent_{sx}", emissive=True))
         # Shin accent line (vertical)
-        v, f = _panel_line(sx * hip_w * 0.25, -torso_len/2 - 0.04 - thigh - 0.02, shin_r_surf + 0.001,
-                           sx * hip_w * 0.25, -torso_len/2 - 0.04 - thigh - shin * 0.8, shin_r_surf + 0.001, width=0.0015)
+        v, f = _panel_line(sx * leg_x, -torso_len/2 - 0.04 - thigh - 0.02, shin_r_surf + 0.001,
+                           sx * leg_x, -torso_len/2 - 0.04 - thigh - shin * 0.8, shin_r_surf + 0.001, width=0.0015)
         outer_meshes.append(Mesh(v, f, C_ACCENT, name=f"shin_accent_{sx}", emissive=True))
 
     # Shoulder accent strips
@@ -3093,7 +4269,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
 
     # Vent slots on forearms
     for sx in (1, -1):
-        fa_r = 0.034 * s * girth + t_total
+        fa_r = arm_sh_bot
         for vi in range(3):
             vy = 0.05 - upper_arm - forearm * 0.3 - vi * 0.015
             v, f = _box(sx * (shoulder_w * 0.5 + fa_r + 0.002), vy, 0,
@@ -3104,7 +4280,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     # Weapon mount points (flush hardpoints, within 1-inch profile)
     for sx in (1, -1):
         rail_y = 0.05 - upper_arm - forearm * 0.45
-        arm_surf = shoulder_w * 0.5 + 0.050 * s * girth + t_total
+        arm_surf = shoulder_w * 0.5 + arm_sh_top
         v, f = _box(sx * arm_surf, rail_y, 0,
                     0.003, 0.10, 0.020)
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
@@ -3150,7 +4326,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         for ni in range(2):
             ny = -torso_len/2 - 0.02 - thigh * (0.3 + ni * 0.2)
             v, f = _sphere(0.004, seg=8)
-            v = _translate(v, (sx * hip_w * 0.25, ny, 0.062))
+            v = _translate(v, (sx * leg_x, ny, 0.062))
             outer_meshes.append(Mesh(v, f, C_NODE, name=f"thigh_sensor_{sx}_{ni}", emissive=True))
         # Back sensor nodes (spine area)
         for ni in range(2):
@@ -3183,12 +4359,12 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         by = -(torso_len/2 + 0.02 + thigh + shin) - seg["sole"] * 0.45
         # Sole tread lines
         for ti in range(4):
-            v, f = _panel_line(sx * hip_w * 0.25 - 0.035, by - 0.024, 0.02 + ti * 0.012,
-                               sx * hip_w * 0.25 + 0.035, by - 0.024, 0.02 + ti * 0.012,
+            v, f = _panel_line(sx * leg_x - 0.035, by - 0.024, 0.02 + ti * 0.012,
+                               sx * leg_x + 0.035, by - 0.024, 0.02 + ti * 0.012,
                                width=0.001)
             outer_meshes.append(Mesh(v, f, C_OUTER_DK, name=f"boot_tread_{sx}_{ti}"))
         # Heel cup (plasma thruster mount reinforcement)
-        v, f = _armor_plate(sx * hip_w * 0.25, by - 0.01, -0.012,
+        v, f = _armor_plate(sx * leg_x, by - 0.01, -0.012,
                             0.05, 0.03, 0.006, chamfer=0.003, taper=0.003)
         outer_meshes.append(Mesh(v, f, C_OUTER_MID, name=f"heel_cup_{sx}"))
 
@@ -3207,7 +4383,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         ay = -torso_len/2 - 0.02 - thigh - shin + 0.02
         v, f = _torus(0.040 * s + t_total, 0.006, seg_major=16, seg_minor=4)
         v = (np.asarray(v) @ rot_x(math.pi/2).T).tolist()
-        v = _translate(v, (sx * hip_w * 0.25, ay, 0))
+        v = _translate(v, (sx * leg_x, ay, 0))
         outer_meshes.append(Mesh(v, f, C_OUTER_MID, name=f"ankle_cuff_{sx}"))
 
     # --- TURBINE INTAKE HOUSINGS (shoulder-mounted intake cowls) ---
@@ -3324,12 +4500,12 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     for sx in (1, -1):
         v, f = _hollow_cylinder(tube_r * 0.6, tube_r * 0.48, -thigh, 0, seg=10)
         v = (np.asarray(v) @ rot_x(-math.pi/2).T).tolist()
-        v = _translate(v, (sx * hip_w * 0.25, -torso_len/2 - 0.02, 0))
+        v = _translate(v, (sx * leg_x, -torso_len/2 - 0.02, 0))
         frame_meshes.append(Mesh(v, f, C_FRAME, name=f"thigh_strut_{sx}"))
         # Knee to ankle (shin)
         v, f = _hollow_cylinder(tube_r * 0.5, tube_r * 0.38, -shin, 0, seg=10)
         v = (np.asarray(v) @ rot_x(-math.pi/2).T).tolist()
-        v = _translate(v, (sx * hip_w * 0.25, -torso_len/2 - 0.02 - thigh, 0))
+        v = _translate(v, (sx * leg_x, -torso_len/2 - 0.02 - thigh, 0))
         frame_meshes.append(Mesh(v, f, C_FRAME_DK, name=f"shin_strut_{sx}"))
 
     # Ti-6Al-4V nodes at joints (small spheres)
@@ -3340,12 +4516,12 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         (shoulder_w * 0.5 + 0.02, 0.05 - upper_arm, 0),   # right elbow
         (-shoulder_w * 0.5 - 0.02, 0.05 - upper_arm, 0),  # left elbow
         (0, -torso_len/2 - 0.02, 0),           # hip center
-        (hip_w * 0.25, -torso_len/2 - 0.02, 0),  # right hip
-        (-hip_w * 0.25, -torso_len/2 - 0.02, 0), # left hip
-        (hip_w * 0.25, -torso_len/2 - 0.02 - thigh, 0),  # right knee
-        (-hip_w * 0.25, -torso_len/2 - 0.02 - thigh, 0), # left knee
-        (hip_w * 0.25, -torso_len/2 - 0.02 - thigh - shin, 0),  # right ankle
-        (-hip_w * 0.25, -torso_len/2 - 0.02 - thigh - shin, 0), # left ankle
+        (leg_x, -torso_len/2 - 0.02, 0),  # right hip
+        (-leg_x, -torso_len/2 - 0.02, 0), # left hip
+        (leg_x, -torso_len/2 - 0.02 - thigh, 0),  # right knee
+        (-leg_x, -torso_len/2 - 0.02 - thigh, 0), # left knee
+        (leg_x, -torso_len/2 - 0.02 - thigh - shin, 0),  # right ankle
+        (-leg_x, -torso_len/2 - 0.02 - thigh - shin, 0), # left ankle
     ]
     for i, (nx, ny, nz) in enumerate(node_positions):
         v, f = _sphere(tube_r * 1.3, seg=8)
@@ -3358,8 +4534,8 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         (0, -torso_len * 0.25, -0.02, 0.06),   # torso extension
         (shoulder_w * 0.5 + 0.015, 0.05 - upper_arm * 0.5, 0.0, 0.04),  # right arm
         (-shoulder_w * 0.5 - 0.015, 0.05 - upper_arm * 0.5, 0.0, 0.04), # left arm
-        (hip_w * 0.25 + 0.015, -torso_len/2 - 0.02 - thigh * 0.5, 0.0, 0.04),  # right thigh
-        (-hip_w * 0.25 - 0.015, -torso_len/2 - 0.02 - thigh * 0.5, 0.0, 0.04), # left thigh
+        (leg_x + 0.015, -torso_len/2 - 0.02 - thigh * 0.5, 0.0, 0.04),  # right thigh
+        (-leg_x - 0.015, -torso_len/2 - 0.02 - thigh * 0.5, 0.0, 0.04), # left thigh
     ]
     for ax, ay, az, alen in actuator_positions:
         v, f = _solid_cylinder(0.008, 0, alen, seg=8)
@@ -3389,59 +4565,82 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
 
     # ---- 6. HELMET: sleek aerodynamic shell, wraparound visor, life support ----
     helmet_meshes = []
-    # Helmet OD telescopes with the pilot's head: OD ~= seg["head"]*1.12
-    # equals the 225mm spec at the 1.73m anatomy basis
-    h_r = seg["head"] * 1.12 / 2
+    # Mark VIII helmet: bulkier shell than the head form — OD ~= seg["head"]*1.42
+    h_r = seg["head"] * 1.42 / 2
     # Collar sits just above the neck shell; the dome must reach the
     # anatomical crown (torso top + neck + head) plus shell clearance,
     # so the helmet fully encloses the head at any pilot height.
     helmet_y = torso_len/2 + 0.02
     crown_y = torso_len/2 + seg["neck"] + seg["head"]
-    helmet_h = max(h_r * 1.9, crown_y - helmet_y + 0.015)
+    helmet_h = max(h_r * 2.0, crown_y - helmet_y + 0.015)
 
-    # Main helmet shell (sleek aerodynamic dome — matching reference)
-    v, f = _helmet_shell(h_r * 1.12, 0, helmet_y, 0, seg=20)
-    # Stretch dome vertically so it covers the full head height
-    h_stretch = helmet_h / (h_r * 1.12)
-    v = [(vx, helmet_y + (vy - helmet_y) * h_stretch, vz) for vx, vy, vz in v]
+    # Main helmet shell (chunky Mjolnir dome — broad cranium + jaw block)
+    v, f = _helmet_shell(h_r * 1.22, 0, helmet_y, 0, seg=20)
+    # Stretch dome vertically so it covers the full head height, and widen
+    # the cranium laterally for the broad Mjolnir brow line
+    h_stretch = helmet_h / (h_r * 1.22)
+    v = [(vx * 1.10, helmet_y + (vy - helmet_y) * h_stretch, vz)
+         for vx, vy, vz in v]
     helmet_meshes.append(Mesh(v, f, C_HELMET, name="helmet_shell"))
 
-    # Visor (large wraparound face shield — extends around sides, reference style)
-    v, f = _armor_plate(0, helmet_y + h_r * 0.10, h_r * 0.95,
-                        h_r * 1.9, h_r * 0.55, 0.006,
-                        chamfer=0.004, taper=0.012)
-    helmet_meshes.append(Mesh(v, f, C_VISOR, name="visor", emissive=True))
+    # Eye line — anatomical eye height inside the shell (chin→crown ~55%)
+    eye_y = helmet_y + seg["neck"] + seg["head"] * 0.58
 
-    # Visor glow accent (thin emissive strip along top edge of visor)
-    v, f = _panel_line(-h_r * 0.80, helmet_y + h_r * 0.32, h_r * 0.90,
-                       h_r * 0.80, helmet_y + h_r * 0.32, h_r * 0.90, width=0.004)
+    # Visor — wraparound GOLD band: center plate + two angled side plates
+    # rotated around the helmet axis so the eye slot hugs the dome's curve
+    v, f = _armor_plate(0, eye_y, h_r * 1.06,
+                        h_r * 0.95, h_r * 0.55, 0.008,
+                        chamfer=0.004, taper=0.010)
+    helmet_meshes.append(Mesh(v, f, C_VISOR, name="visor", emissive=True))
+    for sx in (1, -1):
+        v, f = _armor_plate(0, eye_y, h_r * 1.06,
+                            h_r * 0.60, h_r * 0.50, 0.008,
+                            chamfer=0.004, taper=0.010)
+        v = (np.asarray(v) @ rot_y(sx * 0.58).T).tolist()
+        v = _translate(v, (sx * h_r * 0.52, 0.0, 0.0))
+        helmet_meshes.append(Mesh(v, f, C_VISOR, name=f"visor_side_{sx}",
+                                  emissive=True))
+
+    # Visor glow accent (gold strip along top edge of the eye slot)
+    v, f = _panel_line(-h_r * 0.92, eye_y + h_r * 0.34, h_r * 1.00,
+                       h_r * 0.92, eye_y + h_r * 0.34, h_r * 1.00, width=0.005)
     helmet_meshes.append(Mesh(v, f, C_VISOR_GLOW, name="visor_glow_strip", emissive=True))
 
-    # Brow ridge accent (thin dark line above visor)
-    v, f = _panel_line(-h_r * 0.85, helmet_y + h_r * 0.40, h_r * 0.86,
-                       h_r * 0.85, helmet_y + h_r * 0.40, h_r * 0.86, width=0.003)
+    # Chin block — angular Mjolnir jaw/mouthguard below the visor
+    v, f = _armor_plate(0, eye_y - h_r * 0.62, h_r * 0.94,
+                        h_r * 1.20, h_r * 0.50, 0.016,
+                        chamfer=0.004, taper=0.008)
+    helmet_meshes.append(Mesh(v, f, C_OUTER_MID, name="chin_block"))
+    # Chin block center groove
+    v, f = _panel_line(0, eye_y - h_r * 0.42, h_r * 1.05,
+                       0, eye_y - h_r * 0.82, h_r * 0.98, width=0.002)
+    helmet_meshes.append(Mesh(v, f, C_OUTER_DK, name="chin_groove"))
+
+    # Brow ridge accent (dark overhang line above the gold visor)
+    v, f = _panel_line(-h_r * 0.90, eye_y + h_r * 0.34, h_r * 0.88,
+                       h_r * 0.90, eye_y + h_r * 0.34, h_r * 0.88, width=0.004)
     helmet_meshes.append(Mesh(v, f, C_FRAME_DK, name="brow_ridge"))
 
-    # Cheek guards (larger, contoured side plates)
+    # Cheek guards (large angular Mjolnir jaw plates)
     for sx in (1, -1):
-        v, f = _armor_plate(sx * h_r * 0.65, helmet_y - h_r * 0.30, h_r * 0.60,
-                            h_r * 0.38, h_r * 0.48, 0.005,
-                            chamfer=0.003, taper=0.010)
+        v, f = _armor_plate(sx * h_r * 0.70, eye_y - h_r * 0.55, h_r * 0.60,
+                            h_r * 0.50, h_r * 0.62, 0.009,
+                            chamfer=0.004, taper=0.010)
         helmet_meshes.append(Mesh(v, f, C_HELMET, name=f"cheek_guard_{sx}"))
         # Cheek guard panel line
-        v, f = _panel_line(sx * h_r * 0.50, helmet_y - h_r * 0.12, h_r * 0.68,
-                           sx * h_r * 0.80, helmet_y - h_r * 0.40, h_r * 0.62, width=0.002)
+        v, f = _panel_line(sx * h_r * 0.52, eye_y - h_r * 0.38, h_r * 0.70,
+                           sx * h_r * 0.86, eye_y - h_r * 0.78, h_r * 0.64, width=0.002)
         helmet_meshes.append(Mesh(v, f, C_OUTER_DK, name=f"cheek_line_{sx}"))
 
-    # Helmet center line (top ridge, aerodynamic)
-    v, f = _panel_line(0, helmet_y + h_r * 0.15, h_r * 0.85,
-                       0, helmet_y + helmet_h * 0.9, h_r * 0.10, width=0.002)
+    # Helmet center line (top ridge, from brow over the crown)
+    v, f = _panel_line(0, eye_y + h_r * 0.30, h_r * 0.86,
+                       0, helmet_y + helmet_h * 0.92, h_r * 0.05, width=0.002)
     helmet_meshes.append(Mesh(v, f, C_OUTER_DK, name="helmet_center_line"))
 
     # Helmet side panel lines
     for sx in (1, -1):
-        v, f = _panel_line(sx * h_r * 0.40, helmet_y + h_r * 0.45, h_r * 0.80,
-                           sx * h_r * 0.60, helmet_y + h_r * 0.20, h_r * 0.82, width=0.0015)
+        v, f = _panel_line(sx * h_r * 0.44, eye_y + h_r * 0.55, h_r * 0.82,
+                           sx * h_r * 0.66, eye_y + h_r * 0.30, h_r * 0.84, width=0.0015)
         helmet_meshes.append(Mesh(v, f, C_OUTER_DK, name=f"helmet_side_line_{sx}"))
 
     # Neck collar / seal ring (horizontal, properly oriented)
@@ -3505,24 +4704,42 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     t_len = DIMS["turbine_len_mm"] * MM
     turbine_config = []
 
-    def _add_turbine_group(count, base_pos, spread, direction, name_prefix, normal=(0, 0, 1)):
-        """Add a group of flush-mounted turbines on the armor surface."""
+    def _add_turbine_group(count, base_pos, spread, direction, name_prefix,
+                           tilt=(math.pi / 2.0, 0.0)):
+        """Add a group of gimbaled clutch pods on the armor surface.
+
+        Pods are built as flat discs on local +Z then TILTED so the disc
+        face is near-horizontal -- the merged clutch pushes the air/water
+        column DOWN (-Y) for lift, with per-group outward splay acting as
+        the pod-array thrust vectoring (+/-120deg field steering). A gimbal
+        mount ring marks each pod as pivotable.
+        """
         spread = np.asarray(spread, dtype=float)
         direction = np.asarray(direction, dtype=float)
-        normal = np.asarray(normal, dtype=float)
+        R = rot_x(tilt[0]) @ rot_y(tilt[1])
+        face = R[:, 2]          # local +Z (disc normal) in world space
         for i in range(count):
             offset = spread * (i - (count - 1) / 2)
             pos = np.asarray(base_pos, dtype=float) + direction * offset
+            # Gimbal mount ring (static -- shows the pod is pivotable).
+            # Meshes stay LOCAL: spin rotates about the pod's own axis,
+            # tilt orients the face, pivot places it on the shell.
+            vg, fg = _torus(t_r * 1.15, t_r * 0.14, seg_major=12, seg_minor=4)
+            turbine_meshes.append(Mesh(vg, fg, C_FRAME,
+                                       name=f"{name_prefix}_gimbal_{i}",
+                                       pivot=(pos - face * 0.006).tolist(),
+                                       tilt=tilt))
             # Flush turbine housing (thin disc, 4mm thick — within 1-inch profile)
             v, f = _solid_cylinder(t_r, 0, 0.004, seg=10)
-            v = _translate(v, pos.tolist())
             turbine_meshes.append(Mesh(v, f, C_TURBINE, name=f"{name_prefix}_{i}",
-                                       spin=1.0, group="turbine"))
+                                       spin=1.0, group="turbine",
+                                       pivot=pos.tolist(), tilt=tilt))
             # Intake ring (flush on surface)
             v2, f2 = _torus(t_r * 0.85, t_r * 0.12, seg_major=12, seg_minor=4)
-            v2 = _translate(v2, (pos[0], pos[1], pos[2] + 0.004))
             turbine_meshes.append(Mesh(v2, f2, C_ACCENT, name=f"{name_prefix}_intake_{i}",
-                                       spin=1.0, group="turbine", emissive=True))
+                                       spin=1.0, group="turbine", emissive=True,
+                                       pivot=(pos + face * 0.004).tolist(),
+                                       tilt=tilt))
             # Fan blades (flat, on surface)
             for bi in range(5):
                 ba = 2 * math.pi * bi / 5
@@ -3532,19 +4749,23 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
                     blade_pts.append((t_r * 0.6 * math.cos(ba + bt * 0.3),
                                       t_r * 0.6 * math.sin(ba + bt * 0.3)))
                 v_b, f_b = _strip(blade_pts, 0.002)
-                v_b = _translate(v_b, (pos[0], pos[1], pos[2] + 0.003))
                 turbine_meshes.append(Mesh(v_b, f_b, C_FRAME_DK, name=f"{name_prefix}_blade_{i}_{bi}",
-                                           spin=1.0, group="turbine"))
+                                           spin=1.0, group="turbine",
+                                           pivot=(pos + face * 0.003).tolist(),
+                                           tilt=tilt))
             # Exhaust glow (flat ring, not protruding cone)
             v3, f3 = _torus(t_r * 0.55, t_r * 0.08, seg_major=10, seg_minor=3)
-            v3 = _translate(v3, (pos[0], pos[1], pos[2] + 0.005))
             turbine_meshes.append(Mesh(v3, f3, C_TURBINE_HOT, name=f"{name_prefix}_exhaust_{i}",
-                                       emissive=True))
-            turbine_config.append({"pos": pos.tolist(), "group": name_prefix, "idx": i})
+                                       emissive=True,
+                                       pivot=(pos + face * 0.005).tolist(),
+                                       tilt=tilt))
+            turbine_config.append({"pos": pos.tolist(), "group": name_prefix,
+                                   "idx": i, "axis": face.tolist()})
 
-    # Backpack turbines (30, flush-mounted on back armor in a grid)
-    # Arranged in 6 rows x 5 cols, conformal to back surface — each disc sits
-    # on the actual shell surface depth at its (x, y) position
+    # Backpack turbines (30, gimbaled on back armor in a grid)
+    # Each pod's disc face is tilted ~110deg so it pushes the air column
+    # down-and-back (-Y, -Z) -- the primary lift array. Gimbal mounts let
+    # the pods vector together.
     bp_rows = 5
     bp_cols = 6
     for row in range(bp_rows):
@@ -3552,7 +4773,9 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
             bx = (col - (bp_cols - 1) / 2) * 0.040  # 40mm spacing
             by = -torso_len / 4 + (row - (bp_rows - 1) / 2) * 0.040
             bp_z = _shell_z(by, bx, -1) - 0.004
-            _add_turbine_group(1, [bx, by, bp_z], [0, 0, 0], [0, 0, 0], f"backpack_{row}_{col}")
+            _add_turbine_group(1, [bx, by, bp_z], [0, 0, 0], [0, 0, 0],
+                               f"backpack_{row}_{col}",
+                               tilt=(math.radians(110), 0.0))
     # Conformal back turbine panel (flat, not protruding — replaces old jet pack cowling)
     v, f = _armor_plate(0, -torso_len/4, _shell_z(-torso_len/4, 0, -1) - 0.002,
                         0.28, torso_len * 0.28, 0.003,
@@ -3567,99 +4790,49 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
                     0.02, 0.03, 0.001)
         turbine_meshes.insert(0, Mesh(v, f, C_TURBINE, name=f"back_vent_{si}"))
 
-    # Forearm turbines (12, flush on outer forearm — discs face outward, ±x)
+    # Forearm turbines (12, gimbaled on outer forearm — disc faces tilt
+    # down-and-out so they push the air column down: palm-side repulsor
+    # lobes for lift + pitch/roll steering)
     for sx in (1, -1):
-        arm_x = sx * (shoulder_w * 0.5 + 0.040 * s * girth + t_total - 0.008)  # recessed 8mm into armor
-        out_ang = sx * (math.pi / 2 - 0.15)  # normal points outboard, pitched with arm
+        arm_x = sx * (shoulder_w * 0.5 + arm_sh_top - 0.008)
         for ti in range(DIMS["turbine_forearm"] // 2):
             ty = 0.05 - upper_arm * 0.3 - ti * 0.035
-            v, f = _solid_cylinder(t_r, 0, 0.004, seg=10)
-            v = (np.asarray(v) @ rot_y(out_ang).T).tolist()
-            v = _translate(v, (arm_x, ty, 0))
-            turbine_meshes.append(Mesh(v, f, C_TURBINE, name=f"forearm_{sx}_{ti}",
-                                       spin=1.0, group="turbine"))
-            v2, f2 = _torus(t_r * 0.85, t_r * 0.12, seg_major=12, seg_minor=4)
-            v2 = (np.asarray(v2) @ rot_y(out_ang).T).tolist()
-            v2 = _translate(v2, (arm_x + sx * 0.002, ty, 0))
-            turbine_meshes.append(Mesh(v2, f2, C_ACCENT, name=f"forearm_{sx}_intake_{ti}",
-                                       spin=1.0, group="turbine", emissive=True))
-            v3, f3 = _torus(t_r * 0.55, t_r * 0.08, seg_major=10, seg_minor=3)
-            v3 = (np.asarray(v3) @ rot_y(out_ang).T).tolist()
-            v3 = _translate(v3, (arm_x + sx * 0.003, ty, 0))
-            turbine_meshes.append(Mesh(v3, f3, C_TURBINE_HOT, name=f"forearm_{sx}_exhaust_{ti}",
-                                       emissive=True))
-            turbine_config.append({"pos": [arm_x, ty, 0], "group": f"forearm_{sx}", "idx": ti})
+            _add_turbine_group(1, [arm_x, ty, 0], [0, 0, 0], [0, 0, 0],
+                               f"forearm_{sx}_{ti}",
+                               tilt=(math.radians(90), sx * math.radians(20)))
 
-    # Calf turbines (12, flush on outer calf — discs face outward, ±x)
+    # Calf turbines (12, gimbaled on outer calf — faces down-and-out,
+    # heel-side lift lobes + pitch/yaw steering)
     for sx in (1, -1):
-        leg_x = sx * (hip_w * 0.25 + 0.060 * s * girth + t_total - 0.008)  # on armor surface
-        out_ang = sx * math.pi / 2  # normal points outboard
+        pod_x = sx * (leg_x + leg_sh_bot - 0.008)
         for ti in range(DIMS["turbine_calf"] // 2):
             ty = -torso_len/2 - 0.02 - thigh - shin * 0.3 - ti * 0.035
-            v, f = _solid_cylinder(t_r, 0, 0.004, seg=10)
-            v = (np.asarray(v) @ rot_y(out_ang).T).tolist()
-            v = _translate(v, (leg_x, ty, 0))
-            turbine_meshes.append(Mesh(v, f, C_TURBINE, name=f"calf_{sx}_{ti}",
-                                       spin=1.0, group="turbine"))
-            v2, f2 = _torus(t_r * 0.85, t_r * 0.12, seg_major=12, seg_minor=4)
-            v2 = (np.asarray(v2) @ rot_y(out_ang).T).tolist()
-            v2 = _translate(v2, (leg_x + sx * 0.002, ty, 0))
-            turbine_meshes.append(Mesh(v2, f2, C_ACCENT, name=f"calf_{sx}_intake_{ti}",
-                                       spin=1.0, group="turbine", emissive=True))
-            v3, f3 = _torus(t_r * 0.55, t_r * 0.08, seg_major=10, seg_minor=3)
-            v3 = (np.asarray(v3) @ rot_y(out_ang).T).tolist()
-            v3 = _translate(v3, (leg_x + sx * 0.003, ty, 0))
-            turbine_meshes.append(Mesh(v3, f3, C_TURBINE_HOT, name=f"calf_{sx}_exhaust_{ti}",
-                                       emissive=True))
-            turbine_config.append({"pos": [leg_x, ty, 0], "group": f"calf_{sx}", "idx": ti})
+            _add_turbine_group(1, [pod_x, ty, 0], [0, 0, 0], [0, 0, 0],
+                               f"calf_{sx}_{ti}",
+                               tilt=(math.radians(90), sx * math.radians(20)))
 
-    # Thigh turbines (12, flush on outer thigh — discs face outward, ±x)
+    # Thigh turbines (12, gimbaled on outer thigh — faces down-and-out,
+    # lift assist + jump boost lobes)
     for sx in (1, -1):
-        leg_x = sx * (hip_w * 0.25 + 0.060 * s * girth + t_total - 0.008)
-        out_ang = sx * math.pi / 2
+        pod_x = sx * (leg_x + leg_sh_top - 0.008)
         for ti in range(DIMS["turbine_thigh"] // 2):
             ty = -torso_len/2 - 0.02 - thigh * 0.3 - ti * 0.035
-            v, f = _solid_cylinder(t_r, 0, 0.004, seg=10)
-            v = (np.asarray(v) @ rot_y(out_ang).T).tolist()
-            v = _translate(v, (leg_x, ty, 0))
-            turbine_meshes.append(Mesh(v, f, C_TURBINE, name=f"thigh_{sx}_{ti}",
-                                       spin=1.0, group="turbine"))
-            v2, f2 = _torus(t_r * 0.85, t_r * 0.12, seg_major=12, seg_minor=4)
-            v2 = (np.asarray(v2) @ rot_y(out_ang).T).tolist()
-            v2 = _translate(v2, (leg_x + sx * 0.002, ty, 0))
-            turbine_meshes.append(Mesh(v2, f2, C_ACCENT, name=f"thigh_{sx}_intake_{ti}",
-                                       spin=1.0, group="turbine", emissive=True))
-            v3, f3 = _torus(t_r * 0.55, t_r * 0.08, seg_major=10, seg_minor=3)
-            v3 = (np.asarray(v3) @ rot_y(out_ang).T).tolist()
-            v3 = _translate(v3, (leg_x + sx * 0.003, ty, 0))
-            turbine_meshes.append(Mesh(v3, f3, C_TURBINE_HOT, name=f"thigh_{sx}_exhaust_{ti}",
-                                       emissive=True))
-            turbine_config.append({"pos": [leg_x, ty, 0], "group": f"thigh_{sx}", "idx": ti})
+            _add_turbine_group(1, [pod_x, ty, 0], [0, 0, 0], [0, 0, 0],
+                               f"thigh_{sx}_{ti}",
+                               tilt=(math.radians(90), sx * math.radians(20)))
 
-    # Helmet ring turbines (6, flush on the collar ring — radial discs for
-    # fine attitude control near the head; completes the 72-pod layout:
+    # Helmet ring turbines (6, gimbaled on the collar ring — faces tilt
+    # down-and-radial: fine attitude/yaw trim lobes near the head;
+    # completes the 72-pod layout:
     # 30 backpack + 12 forearm + 12 calf + 12 thigh + 6 helmet ring)
     ring_y = torso_len / 2 + 0.015            # collar-ring height
     ring_r = 0.080 * s + t_total              # just outside the collar torus
     for ti in range(DIMS["turbine_helmet"]):
         phi = 2 * math.pi * ti / DIMS["turbine_helmet"]
         px, pz = ring_r * math.sin(phi), ring_r * math.cos(phi)
-        v, f = _solid_cylinder(t_r, 0, 0.004, seg=10)
-        v = (np.asarray(v) @ rot_y(phi).T).tolist()
-        v = _translate(v, (px, ring_y, pz))
-        turbine_meshes.append(Mesh(v, f, C_TURBINE, name=f"helmet_ring_{ti}",
-                                   spin=1.0, group="turbine"))
-        v2, f2 = _torus(t_r * 0.85, t_r * 0.12, seg_major=12, seg_minor=4)
-        v2 = (np.asarray(v2) @ rot_y(phi).T).tolist()
-        v2 = _translate(v2, (px * 1.02, ring_y, pz * 1.02))
-        turbine_meshes.append(Mesh(v2, f2, C_ACCENT, name=f"helmet_ring_intake_{ti}",
-                                   spin=1.0, group="turbine", emissive=True))
-        v3, f3 = _torus(t_r * 0.55, t_r * 0.08, seg_major=10, seg_minor=3)
-        v3 = (np.asarray(v3) @ rot_y(phi).T).tolist()
-        v3 = _translate(v3, (px * 1.04, ring_y, pz * 1.04))
-        turbine_meshes.append(Mesh(v3, f3, C_TURBINE_HOT, name=f"helmet_ring_exhaust_{ti}",
-                                   emissive=True))
-        turbine_config.append({"pos": [px, ring_y, pz], "group": "helmet_ring", "idx": ti})
+        _add_turbine_group(1, [px * 1.02, ring_y, pz * 1.02], [0, 0, 0],
+                           [0, 0, 0], f"helmet_ring_{ti}",
+                           tilt=(math.radians(70), phi))
 
     parts.append(Part("turbines", f"RMF Plasma-Clutch Pods ({DIMS['turbine_count']}x Flush Discs)",
                       turbine_meshes,
@@ -3751,7 +4924,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         t = i / (leg_n - 1)
         # Left leg edge: from hip to ankle
         ly = -torso_len / 2 - 0.02 - (thigh + shin) * t
-        lx = hip_w * 0.25
+        lx = leg_x
         lz = 0.0
         leg_arm_pts.append((lx, ly, lz))
         # Right leg edge
@@ -3793,93 +4966,71 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     plasma_meshes = []
     disc_r = DIMS["plasma_disc_d_mm"] * MM / 2.0
     disc_t = 3 * MM  # 3mm thick disc (flush)
-    # Palm discs (left + right palm centers) — flush in glove surface
-    palm_z = 0.048  # glove front surface
+
+    def _plasma_disc(pos, tilt_rx, tag, side, windings=True, vector=False):
+        """One 25mm plasma-clutch disc built in local frame (axis +Z),
+        then tilted by rot_x(tilt_rx) and pivoted at `pos`.
+
+        tilt_rx = pi/2 -> face points DOWN (-Y): the disc lies horizontal
+        and pushes the air column straight down (palm/heel repulsors).
+        tilt_rx ~ 110deg -> face down-and-back (backpack steering discs).
+        A gimbal ring shows every disc is +/-30deg vectorable.
+        """
+        tilt = (tilt_rx, 0.0)
+        v, f = _solid_cylinder(disc_r, 0, disc_t, seg=16)
+        plasma_meshes.append(Mesh(v, f, C_PLASMA_DK, name=f"plasma_{tag}_disc_{side}",
+                                  pivot=pos, tilt=tilt))
+        v, f = _torus(disc_r * 0.85, disc_r * 0.12, seg_major=16, seg_minor=4)
+        plasma_meshes.append(Mesh(v, f, C_PLASMA, name=f"plasma_{tag}_coil_{side}",
+                                  emissive=True, pivot=pos, tilt=tilt))
+        if windings:
+            for wi in range(8):
+                wa = 2 * math.pi * wi / 8
+                v, f = _strip([(disc_r * 0.2 * math.cos(wa),
+                                disc_r * 0.2 * math.sin(wa)),
+                               (disc_r * 0.75 * math.cos(wa),
+                                disc_r * 0.75 * math.sin(wa))], 0.0005)
+                plasma_meshes.append(Mesh(v, f, C_PLASMA,
+                                          name=f"plasma_{tag}_wind_{side}_{wi}",
+                                          emissive=True,
+                                          pivot=[pos[0], pos[1], pos[2] + 0],
+                                          tilt=tilt))
+        v, f = _torus(disc_r * 1.15, disc_r * 0.08, seg_major=14, seg_minor=3)
+        plasma_meshes.append(Mesh(v, f, C_FRAME, name=f"plasma_{tag}_gimbal_{side}",
+                                  pivot=pos, tilt=tilt))
+        if vector:
+            v, f = _box(side * disc_r * 1.2, 0, 0, 0.004, 0.008, 0.003)
+            plasma_meshes.append(Mesh(v, f, C_ACCENT,
+                                      name=f"plasma_{tag}_vector_{side}",
+                                      emissive=True, pivot=pos, tilt=tilt))
+        v, f = _sphere(disc_r * 0.15, seg=8)
+        v = _translate(v, (0, 0, disc_t * 0.8))
+        plasma_meshes.append(Mesh(v, f, C_FUSION_GLOW, name=f"plasma_{tag}_ion_{side}",
+                                  emissive=True, pivot=pos, tilt=tilt))
+
+    # Palm discs — horizontal on the palm underside, face DOWN (-Y):
+    # they push air down for lift + pitch/roll steering (repulsor lobes)
     for side, px in ((1, shoulder_w * 0.5 + 0.03),
                      (-1, -(shoulder_w * 0.5 + 0.03))):
         py = 0.05 - (upper_arm + forearm) * 0.95  # near wrist/palm
-        # Disc body (thin flush cylinder)
-        v, f = _solid_cylinder(disc_r, 0, disc_t, seg=16)
-        v = _translate(v, (px, py, palm_z))
-        plasma_meshes.append(Mesh(v, f, C_PLASMA_DK, name=f"plasma_palm_disc_{side}"))
-        # RMF coil ring (flush ring on surface)
-        v, f = _torus(disc_r * 0.85, disc_r * 0.12, seg_major=16, seg_minor=4)
-        v = _translate(v, (px, py, palm_z + disc_t))
-        plasma_meshes.append(Mesh(v, f, C_PLASMA, name=f"plasma_palm_coil_{side}", emissive=True))
-        # RMF winding detail (radial lines, flat)
-        for wi in range(8):
-            wa = 2 * math.pi * wi / 8
-            v, f = _panel_line(px + disc_r * 0.2 * math.cos(wa), py + disc_r * 0.2 * math.sin(wa), palm_z + disc_t,
-                              px + disc_r * 0.75 * math.cos(wa), py + disc_r * 0.75 * math.sin(wa), palm_z + disc_t,
-                              width=0.0005)
-            plasma_meshes.append(Mesh(v, f, C_PLASMA, name=f"plasma_palm_wind_{side}_{wi}", emissive=True))
-        # Gimbal ring (flush thin ring)
-        v, f = _torus(disc_r * 1.15, disc_r * 0.08, seg_major=14, seg_minor=3)
-        v = _translate(v, (px, py, palm_z))
-        plasma_meshes.append(Mesh(v, f, C_FRAME, name=f"plasma_palm_gimbal_{side}"))
-        # Center ion injection port (small flush sphere)
-        v, f = _sphere(disc_r * 0.15, seg=8)
-        v = _translate(v, (px, py, palm_z + disc_t * 0.8))
-        plasma_meshes.append(Mesh(v, f, C_FUSION_GLOW, name=f"plasma_palm_ion_{side}", emissive=True))
-    # Heel discs (left + right heel) — flush on boot heel
+        _plasma_disc([px, py, 0.012], math.pi / 2, "palm", side)
+
+    # Heel discs — horizontal on the boot sole, face DOWN (-Y):
+    # the "heel jets" push down for hover lift
     heel_y = -(torso_len / 2 + 0.02 + thigh + shin) - seg["sole"] * 0.3
     for side in (1, -1):
         hx = side * hip_w * 0.2
-        hz = -0.015  # boot heel face
-        v, f = _solid_cylinder(disc_r, 0, disc_t, seg=16)
-        v = _translate(v, (hx, heel_y, hz))
-        plasma_meshes.append(Mesh(v, f, C_PLASMA_DK, name=f"plasma_heel_disc_{side}"))
-        # Flush coil ring
-        v, f = _torus(disc_r * 0.85, disc_r * 0.12, seg_major=16, seg_minor=4)
-        v = (np.asarray(v) @ rot_x(math.pi / 2).T).tolist()
-        v = _translate(v, (hx, heel_y, hz - disc_t * 0.5))
-        plasma_meshes.append(Mesh(v, f, C_PLASMA, name=f"plasma_heel_coil_{side}", emissive=True))
-        # RMF winding detail
-        for wi in range(8):
-            wa = 2 * math.pi * wi / 8
-            v, f = _panel_line(hx + disc_r * 0.2 * math.cos(wa), heel_y, hz - disc_t * 0.5 + disc_r * 0.2 * math.sin(wa),
-                              hx + disc_r * 0.75 * math.cos(wa), heel_y, hz - disc_t * 0.5 + disc_r * 0.75 * math.sin(wa),
-                              width=0.0005)
-            plasma_meshes.append(Mesh(v, f, C_PLASMA, name=f"plasma_heel_wind_{side}_{wi}", emissive=True))
-        # Flush mount plate (thin, not protruding)
-        v, f = _armor_plate(hx, heel_y, hz + disc_t * 0.5, disc_r * 2.0, disc_r * 2.0, 0.002,
-                            chamfer=0.002, taper=0.002)
-        plasma_meshes.append(Mesh(v, f, C_FRAME, name=f"plasma_heel_mount_{side}"))
-        # Center ion injection port
-        v, f = _sphere(disc_r * 0.15, seg=8)
-        v = _translate(v, (hx, heel_y, hz - disc_t * 0.5))
-        plasma_meshes.append(Mesh(v, f, C_FUSION_GLOW, name=f"plasma_heel_ion_{side}", emissive=True))
-    # Backpack-side plasma discs (conformal on back armor surface)
+        _plasma_disc([hx, heel_y, 0.0], math.pi / 2, "heel", side,
+                     windings=False)
+
+    # Backpack-side steering discs — tilted ~110deg so the face points
+    # down-and-back: lift + forward translation vectoring
     bp_y = 0.02   # upper back, below shoulder blades
     for side in (1, -1):
         bx = side * 0.12
         bp_z = _shell_z(bp_y, abs(bx), -1) - 0.004
-        # Disc body (faces backward for rear thrust — axis already along z)
-        v, f = _solid_cylinder(disc_r, 0, disc_t, seg=16)
-        v = _translate(v, (bx, bp_y, bp_z))
-        plasma_meshes.append(Mesh(v, f, C_PLASMA_DK, name=f"plasma_bp_disc_{side}"))
-        # Flush coil ring (torus normal is z already)
-        v, f = _torus(disc_r * 0.85, disc_r * 0.12, seg_major=16, seg_minor=4)
-        v = _translate(v, (bx, bp_y, bp_z - disc_t * 0.5))
-        plasma_meshes.append(Mesh(v, f, C_PLASMA, name=f"plasma_bp_coil_{side}", emissive=True))
-        # RMF winding detail
-        for wi in range(8):
-            wa = 2 * math.pi * wi / 8
-            v, f = _panel_line(bx + disc_r * 0.2 * math.cos(wa), bp_y, bp_z - disc_t * 0.5 + disc_r * 0.2 * math.sin(wa),
-                              bx + disc_r * 0.75 * math.cos(wa), bp_y, bp_z - disc_t * 0.5 + disc_r * 0.75 * math.sin(wa),
-                              width=0.0005)
-            plasma_meshes.append(Mesh(v, f, C_PLASMA, name=f"plasma_bp_wind_{side}_{wi}", emissive=True))
-        # Flush vector mount plate (thin, conformal)
-        v, f = _armor_plate(bx, bp_y, bp_z + disc_t * 0.5, disc_r * 2.2, disc_r * 1.8, 0.003,
-                            chamfer=0.002, taper=0.002)
-        plasma_meshes.append(Mesh(v, f, C_FRAME, name=f"plasma_bp_mount_{side}"))
-        # Vector actuator indicator (flush)
-        v, f = _box(bx + side * disc_r * 1.2, bp_y, bp_z, 0.004, 0.008, 0.003)
-        plasma_meshes.append(Mesh(v, f, C_ACCENT, name=f"plasma_bp_vector_{side}", emissive=True))
-        # Center ion injection port
-        v, f = _sphere(disc_r * 0.15, seg=8)
-        v = _translate(v, (bx, bp_y, bp_z - disc_t * 0.5))
-        plasma_meshes.append(Mesh(v, f, C_FUSION_GLOW, name=f"plasma_bp_ion_{side}", emissive=True))
+        _plasma_disc([bx, bp_y, bp_z], math.radians(110), "bp", side,
+                     vector=True)
     # D-He3 Fusion cell (conformal flat disc on lower back)
     fc_y = -torso_len / 2 + 0.02
     fc_z = _shell_z(fc_y, 0, -1) - 0.008  # on back armor surface
@@ -3918,12 +5069,12 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         # Palm conduit
         px = side * (shoulder_w * 0.5 + 0.03)
         py = 0.05 - (upper_arm + forearm) * 0.95
-        v, f = _panel_line(0, fc_y, fc_z, px, py, palm_z, width=0.002)
+        v, f = _panel_line(0, fc_y, fc_z, px, py, 0.012, width=0.002)
         plasma_meshes.append(Mesh(v, f, C_PLASMA_DK, name=f"plasma_conduit_palm_{side}"))
         # Heel conduit
         hx = side * hip_w * 0.2
         hy = -torso_len / 2 - thigh - shin - 0.01
-        v, f = _panel_line(0, fc_y, fc_z, hx, hy, -0.015, width=0.002)
+        v, f = _panel_line(0, fc_y, fc_z, hx, hy, 0.0, width=0.002)
         plasma_meshes.append(Mesh(v, f, C_PLASMA_DK, name=f"plasma_conduit_heel_{side}"))
         # Backpack conduit
         bx = side * 0.12
@@ -3971,7 +5122,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     # Piezoelectric fiber indicators (along legs, flush)
     for sx in (1, -1):
         for j in range(3):
-            v, f = _box(sx * (hip_w * 0.25 + 0.060 * s * girth + t_total), -torso_len/2 - 0.02 - thigh * (0.3 + j * 0.2),
+            v, f = _box(sx * (leg_x + leg_sh_top), -torso_len/2 - 0.02 - thigh * (0.3 + j * 0.2),
                         0, 0.008, 0.04, 0.003)
             power_meshes.append(Mesh(v, f, C_FARADAY, name=f"piezo_{sx}_{j}",
                                      emissive=True))
@@ -4042,7 +5193,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         fuel_meshes.append(Mesh(v, f, C_FUEL, name=f"fuel_line_shoulder_{sx}"))
     # Branch lines to thigh turbines
     for sx in (1, -1):
-        v, f = _solid_cylinder(line_r, 0, hip_w * 0.25 + 0.06, seg=6)
+        v, f = _solid_cylinder(line_r, 0, leg_x + 0.06, seg=6)
         v = (np.asarray(v) @ rot_y(sx * math.pi/2).T).tolist()
         v = _translate(v, (0, -torso_len/2 - 0.02, _shell_z(-torso_len/2 - 0.02, 0, -1) - 0.002))
         fuel_meshes.append(Mesh(v, f, C_FUEL, name=f"fuel_line_thigh_{sx}"))
@@ -4106,7 +5257,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
     # EMG armband indicators (with individual sensor dots)
     for sx in (1, -1):
         ey = 0.05 - upper_arm * 0.3  # on upper arm
-        band_r = 0.040 * s * girth + t_total + 0.002  # hug the arm armor surface
+        band_r = arm_sh_top + 0.002  # hug the arm armor surface
         v, f = _torus(band_r, 0.004, seg_major=12, seg_minor=4)
         v = (np.asarray(v) @ rot_x(math.pi/2).T).tolist()  # ring in x-z plane
         v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
@@ -4168,7 +5319,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         v = (np.asarray(v) @ rot_x(math.pi/2).T).tolist()  # ring in x-z plane
         v = [(vx * (rx_t + 0.002), vy, vz * (rz_t + 0.002)) for vx, vy, vz in v]
         v = _translate(v, (0, ly, 0))
-        thermal_meshes.append(Mesh(v, f, C_ACCENT2, name=f"thermal_line_{i}",
+        thermal_meshes.append(Mesh(v, f, C_FARADAY, name=f"thermal_line_{i}",
                                    emissive=True))
     # Thermal fluid channels (visible capillary tubes running down the torso)
     for ci in range(8):
@@ -4178,7 +5329,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
         v = (np.asarray(v) @ rot_x(math.pi/2).T).tolist()
         v = _translate(v, ((rx_t + 0.002) * math.cos(a), 0,
                            (rz_t + 0.002) * math.sin(a)))
-        thermal_meshes.append(Mesh(v, f, C_ACCENT2, name=f"thermal_capillary_{ci}", emissive=True))
+        thermal_meshes.append(Mesh(v, f, C_FARADAY, name=f"thermal_capillary_{ci}", emissive=True))
     # Thermal fluid channels on arms (vertical, ringing each arm)
     for sx in (1, -1):
         for ci in range(3):
@@ -4189,7 +5340,7 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
             v = (np.asarray(v) @ rot_y(sx * 0.15).T).tolist()
             v = _translate(v, (sx * shoulder_w * 0.5 + r_arm_th * math.cos(a),
                               0.05, r_arm_th * math.sin(a)))
-            thermal_meshes.append(Mesh(v, f, C_ACCENT2, name=f"thermal_arm_{sx}_{ci}", emissive=True))
+            thermal_meshes.append(Mesh(v, f, C_FARADAY, name=f"thermal_arm_{sx}_{ci}", emissive=True))
     # Thermal fluid channels on legs (vertical, ringing each leg)
     for sx in (1, -1):
         for ci in range(4):
@@ -4197,9 +5348,9 @@ def build_suit(pilot_height=DIMS["ref_height_m"], pilot_weight=DIMS["ref_weight_
             r_leg_th = 0.054 * s * girth + t_inner + 0.002  # mid-leg skin + inner layer
             v, f = _solid_cylinder(0.002, -thigh - shin, 0, seg=4)
             v = (np.asarray(v) @ rot_x(-math.pi/2).T).tolist()
-            v = _translate(v, (sx * hip_w * 0.25 + r_leg_th * math.cos(a),
+            v = _translate(v, (sx * leg_x + r_leg_th * math.cos(a),
                               -torso_len/2 - 0.02, r_leg_th * math.sin(a)))
-            thermal_meshes.append(Mesh(v, f, C_ACCENT2, name=f"thermal_leg_{sx}_{ci}", emissive=True))
+            thermal_meshes.append(Mesh(v, f, C_FARADAY, name=f"thermal_leg_{sx}_{ci}", emissive=True))
     # Peltier modules (shoulders)
     for sx in (1, -1):
         v, f = _box(sx * shoulder_w * 0.4, 0.05,
@@ -6182,6 +7333,256 @@ def build_plasma_showcase():
         f"  Total: {DIMS['weight_plasma_kg']} kg ✓",
     ]
     return Part("plasma_showcase", "PLASMA PALM/HEEL/BACKPACK THRUSTERS + FUSION CELL — Full Detail",
+                m, specs, 0, np.array([0, 0, 0]), C_PLASMA)
+
+
+def build_pod_twin():
+    """Single 25mm RMF plasma-clutch POD as an exploded digital twin.
+
+    Every functional element, spread along the pod axis at true relative
+    scale: iris seal, corona emitter ring, 18-coil 3-phase RMF stator,
+    62%-solid gyroid lattice rotor on magnetic bearings, balance-trim
+    ring, rim waterjet duct, 2-axis gimbal, bayonet LRU mount.
+    """
+    m = []
+    dr = DIMS["turbine_d_mm"] * MM / 2.0      # 12.5mm disc radius (true scale)
+    pod_r = dr * 1.25                        # pod housing OD ~31mm dia
+    SC = 30.0                                # display scale
+    dr, pod_r = dr * SC, pod_r * SC
+    dt = 4 * MM * SC                         # disc thickness
+
+    # Stack heights (exploded, bottom = intake face) -- pod axis = +Y
+    Y_BAYONET = -2.2 * dr
+    Y_GIMBAL = -1.45 * dr
+    Y_BEAR_LO = -0.72 * dr
+    Y_ROTOR = -0.30 * dr
+    Y_BEAR_HI = 0.10 * dr
+    Y_STAT = 0.55 * dr
+    Y_CORONA = 1.05 * dr
+    Y_IRIS = 1.55 * dr
+    Y_CAP = 2.05 * dr
+    TILT = (math.pi / 2.0, 0.0)    # local +Z (pod axis) -> world +Y
+
+    def add(verts, faces, color, name, yy, **kw):
+        kw.setdefault("pivot", (0.0, yy, 0.0))
+        kw.setdefault("tilt", TILT)
+        m.append(Mesh(verts, faces, color, name, **kw))
+
+    # --- Bayonet LRU mount (base) ---
+    v, f = _solid_cylinder(pod_r * 1.05, -0.15 * dr, 0.15 * dr, seg=20)
+    add(v, f, C_FRAME, "Bayonet mount ring (twist-lock LRU)", Y_BAYONET)
+    for i in range(4):
+        a = 2 * math.pi * i / 4
+        v, f = _box(pod_r * 1.05 * math.cos(a), pod_r * 1.05 * math.sin(a), 0,
+                    0.10 * dr, 0.10 * dr, 0.08 * dr)
+        add(v, f, C_ACCENT, f"Bayonet lug {i}", Y_BAYONET, emissive=True)
+    # Power/data bus connector on base
+    v, f = _solid_cylinder(0.12 * dr, -0.22 * dr, -0.15 * dr, seg=10)
+    add(v, f, C_FUSION_GLOW, "Bus connector (48V + CAN + water feed)",
+        Y_BAYONET, emissive=True)
+
+    # --- Gimbal ring (2-axis) + trunnions + actuator ---
+    v, f = _hollow_cylinder(pod_r * 1.35, pod_r * 1.18, -0.12 * dr, 0.12 * dr,
+                            seg=20)
+    add(v, f, C_FRAME, f"Gimbal ring (+/-{DIMS['plasma_gimbal_deg']}deg, "
+        "2-axis)", Y_GIMBAL)
+    for i in range(2):
+        a = math.pi * i / 2
+        v, f = _solid_cylinder(0.06 * dr, -0.06 * dr, 0.06 * dr, seg=8)
+        vv = np.asarray(v) @ rot_y(a).T   # lay along the trunnion axis
+        vv = vv + np.array([pod_r * 1.26 * math.cos(a),
+                            pod_r * 1.26 * math.sin(a), 0.0])
+        add(vv.tolist(), f, C_NODE, f"Gimbal trunnion {i}", Y_GIMBAL)
+    v, f = _box(pod_r * 1.35, 0, 0, 0.10 * dr, 0.10 * dr, 0.14 * dr)
+    add(v, f, C_ACCENT, "Gimbal actuator (CAN bus servo)", Y_GIMBAL,
+        emissive=True)
+
+    # --- Lower magnetic bearing race ---
+    v, f = _torus(dr * 0.55, 0.06 * dr, seg_major=20, seg_minor=8)
+    add(v, f, C_ACCENT2, "Lower axial mag-bearing race (non-contact)",
+        Y_BEAR_LO)
+    for i in range(8):
+        a = 2 * math.pi * i / 8
+        v, f = _sphere(0.045 * dr, seg=6)
+        vv = np.asarray(v) + np.array([dr * 0.55 * math.cos(a),
+                                       dr * 0.55 * math.sin(a), 0.0])
+        add(vv.tolist(), f, C_FUSION_GLOW, f"Bearing coil lo {i}",
+            Y_BEAR_LO, emissive=True)
+
+    # --- Lattice rotor disc: 62%-solid gyroid + 45deg channels + hub ---
+    spin = {"spin": 1.0, "group": "turbine"}
+    v, f = _solid_cylinder(dr, -dt * 0.5, dt * 0.5, seg=28)
+    add(v, f, C_PLASMA_DK, "Lattice rotor disc (CF gyroid, 62% solid)",
+        Y_ROTOR, **spin)
+    # 45deg helical ripple channels (6 arms, raised ribs on disc face)
+    for i in range(6):
+        a0 = 2 * math.pi * i / 6
+        pts = []
+        for s in range(9):
+            t = s / 8.0
+            rr = dr * (0.22 + 0.62 * t)
+            aa = a0 + t * math.radians(45.0)
+            pts.append((rr * math.cos(aa), rr * math.sin(aa)))
+        v, f = _strip(pts, width=0.05 * dr, z=dt * 0.55)
+        add(v, f, C_PLASMA, f"Helical ripple channel {i}", Y_ROTOR,
+            emissive=True, **spin)
+    # Hub sleeve (laminated rotor sleeve on fixed spindle)
+    v, f = _solid_cylinder(0.16 * dr, -dt * 0.9, dt * 0.9, seg=14)
+    add(v, f, C_FRAME, "Laminated rotor hub sleeve", Y_ROTOR, **spin)
+    # Fixed spindle (does NOT spin)
+    v, f = _solid_cylinder(0.07 * dr, -1.1 * dr, 1.1 * dr, seg=10)
+    add(v, f, C_NODE, "Fixed spindle shaft", Y_ROTOR)
+    # Balance-trim ring: 24 screws (ISO G2.5, replaces 18% tungsten offset)
+    for i in range(24):
+        a = 2 * math.pi * i / 24
+        v, f = _solid_cylinder(0.028 * dr, -0.03 * dr, 0.03 * dr, seg=6)
+        vv = np.asarray(v) + np.array([dr * 0.86 * math.cos(a),
+                                       dr * 0.86 * math.sin(a), dt * 0.75])
+        add(vv.tolist(), f, C_ACCENT, f"Trim screw {i} (ISO G2.5)",
+            Y_ROTOR, emissive=True, **spin)
+
+    # --- Upper magnetic bearing race ---
+    v, f = _torus(dr * 0.55, 0.06 * dr, seg_major=20, seg_minor=8)
+    add(v, f, C_ACCENT2, "Upper axial + radial mag-bearing race", Y_BEAR_HI)
+    for i in range(8):
+        a = 2 * math.pi * i / 8
+        v, f = _sphere(0.045 * dr, seg=6)
+        vv = np.asarray(v) + np.array([dr * 0.55 * math.cos(a),
+                                       dr * 0.55 * math.sin(a), 0.0])
+        add(vv.tolist(), f, C_FUSION_GLOW, f"Bearing coil hi {i}",
+            Y_BEAR_HI, emissive=True)
+
+    # --- RMF stator ring: 18 coils, 3-phase ---
+    v, f = _hollow_cylinder(dr * 1.16, dr * 1.02, -0.10 * dr, 0.10 * dr,
+                            seg=24)
+    add(v, f, C_FRAME, "RMF stator back-iron (flux-return ring)", Y_STAT)
+    for i in range(18):
+        a = 2 * math.pi * i / 18
+        phase = "ABC"[i % 3]
+        v, f = _torus(0.10 * dr, 0.045 * dr, seg_major=10, seg_minor=6)
+        vv = np.asarray(v) + np.array([dr * 0.88 * math.cos(a),
+                                       dr * 0.88 * math.sin(a), 0.0])
+        add(vv.tolist(), f, C_FUSION_GLOW, f"Stator coil {i} (phase {phase})",
+            Y_STAT, emissive=True)
+
+    # --- Corona emitter ring (ion seed) ---
+    v, f = _torus(dr * 0.75, 0.045 * dr, seg_major=20, seg_minor=8)
+    add(v, f, C_ACCENT2, "Corona emitter ring", Y_CORONA)
+    for i in range(6):
+        a = 2 * math.pi * i / 6
+        v, f = _cone(0.04 * dr, 0.0, 0.0, 0.12 * dr, seg=6)
+        vv = np.asarray(v) @ rot_z(math.pi / 2).T  # point inward
+        vv = vv @ rot_y(a + math.pi / 2).T
+        vv = vv + np.array([dr * 0.75 * math.cos(a),
+                            dr * 0.75 * math.sin(a), 0.0])
+        add(vv.tolist(), f, C_FUSION_GLOW, f"Emitter point {i} (~15 eV ion)",
+            Y_CORONA, emissive=True)
+
+    # --- Iris seal plate (vacuum/underwater seal) ---
+    v, f = _hollow_cylinder(pod_r * 1.1, dr * 0.30, -0.04 * dr, 0.04 * dr,
+                            seg=20)
+    add(v, f, C_OUTER_DK, f"Iris seal plate ({DIMS['turbine_seal_s']}s "
+        "close, vac/uw)", Y_IRIS)
+    for i in range(6):
+        a = 2 * math.pi * i / 6 + math.pi / 6
+        pts = [(dr * (0.30 + 0.12 * t) * math.cos(a + t * 0.5),
+                dr * (0.30 + 0.12 * t) * math.sin(a + t * 0.5))
+               for t in np.linspace(0, 1, 6)]
+        v, f = _strip(pts, width=0.04 * dr, z=0.05 * dr)
+        add(v, f, C_OUTER, f"Iris leaf {i}", Y_IRIS)
+
+    # --- Pod shell cap (top half of housing) ---
+    v, f = _hollow_cylinder(pod_r, pod_r * 0.86, -0.30 * dr, 0.10 * dr,
+                            seg=24)
+    add(v, f, C_FRAME, f"Pod shell ({DIMS['turbine_d_mm']}mm x "
+        f"{DIMS['turbine_len_mm']}mm housing)", Y_CAP)
+    v, f = _solid_cylinder(pod_r * 0.86, 0.10 * dr, 0.16 * dr, seg=24)
+    add(v, f, C_FRAME_DK, "Shell end cap (wear plate)", Y_CAP)
+
+    # --- Assembly axis line (visual guide through the stack) ---
+    v, f = _panel_line(0, Y_BAYONET - 0.3 * dr, 0,
+                       0, Y_CAP + 0.3 * dr, 0, width=0.6)
+    m.append(Mesh(v, f, (90, 98, 110), "Assembly axis"))
+
+    # ------- per-pod MATH -------
+    rho_cf = 1600.0
+    r_m = DIMS["turbine_d_mm"] * MM / 2.0
+    t_m = 4 * MM
+    m_disc = rho_cf * math.pi * r_m * r_m * t_m * 0.62   # gyroid 62% solid
+    w = DIMS["turbine_rpm_max"] * 2 * math.pi / 60.0
+    v_tip = w * r_m
+    sigma = rho_cf * w * w * r_m * r_m * (3.0 + 0.3) / 8.0
+    i_disc = 0.5 * m_disc * r_m * r_m
+    gyro_l = i_disc * w
+    # G2.5: permissible e*omega = 2.5 mm/s -> residual F = m*G*w
+    f_res = m_disc * 0.0025 * w
+    m_off = 0.18 * m_disc                     # rejected 18% offset
+    f_off = m_off * (0.84 * r_m) * w * w      # what it WOULD pull
+    pod_w = (DIMS["fusion_power_kw"] * 1000.0 - 800.0) / DIMS["turbine_count"]
+    lobe_m = r_m * DIMS["plasma_lobe_ratio"]
+    a_lobe = math.pi * lobe_m * lobe_m
+    pc = PlasmaThrusterSystem()
+    d_dry = pc.compute_thrust(1.225, 0.0, 1.0, 1.0, afterburner=False)
+    f_pod = d_dry["F"] / DIMS["turbine_count"]
+    v_phi, f_wave, lam = _traveling_wave_speed(DIMS["turbine_rpm_max"], 1.0)
+    b0 = DIMS["plasma_rmf_b0_t"]
+    p_ion_w = d_dry["air"].get("p_ion", 0.0) if d_dry.get("air") else 0.0
+
+    specs = [
+        "=== RMF CLUTCH POD -- EXPLODED DIGITAL TWIN (100% scale x30) ===",
+        f"Pod: {DIMS['turbine_d_mm']}mm dia x {DIMS['turbine_len_mm']}mm, "
+        f"bayonet LRU ({DIMS['pod_lru_swap_min']}min swap, "
+        f"{DIMS['pod_design_life_h']}h rated)",
+        f"Fleet: {DIMS['turbine_count']} pods -- forearm "
+        f"{DIMS['turbine_forearm']}, calf {DIMS['turbine_calf']}, thigh "
+        f"{DIMS['turbine_thigh']}, back {DIMS['turbine_backpack']}, "
+        f"helmet {DIMS['turbine_helmet']}",
+        "",
+        "STACK (bottom -> top, exploded):",
+        "  1 Bayonet mount + 48V/CAN/water bus connector",
+        f"  2 Gimbal ring +/-{DIMS['plasma_gimbal_deg']}deg + 2 trunnions + actuator",
+        "  3 Lower magnetic bearing race (8 coils, non-contact)",
+        "  4 LATTICE ROTOR: CF gyroid 62% solid, 45deg helical",
+        "     ripple channels x6, laminated hub, FIXED spindle,",
+        "     24 trim screws (ISO G2.5 -- REPLACES 18% W offset)",
+        "  5 Upper magnetic bearing race (axial + radial)",
+        "  6 RMF STATOR: 18 coils, 3-phase ABC, back-iron ring",
+        "  7 Corona emitter ring: 6 points, ~15 eV ion seed",
+        f"  8 Iris seal plate: 6 leaves, {DIMS['turbine_seal_s']}s close",
+        "  9 Pod shell cap + wear plate",
+        "",
+        "ROTOR MATH (per pod):",
+        f"  m_disc = rho*V*0.62 = {m_disc*1000:.2f} g  (CF gyroid)",
+        f"  w = {DIMS['turbine_rpm_max']:,} rpm = {w:.0f} rad/s",
+        f"  v_tip = w*r = {v_tip:.1f} m/s  |  sigma = {sigma/1e6:.1f} MPa",
+        f"     vs CF UTS 3.5 GPa -> safety factor {3.5e9/sigma:.0f}x",
+        f"  L = I*w = {gyro_l*1000:.2f} mN*m*s  (gyro store per pod)",
+        f"  G2.5 residual F = m*G*w = {f_res*1000:.1f} mN",
+        f"  REJECTED 18% offset would pull {f_off:.0f} N (why trim ring)",
+        "",
+        "FIELD MATH (per pod):",
+        f"  B0 = {b0} T;  ripple v_phi = f*lam = {v_phi:.0f} m/s",
+        f"  (f = {f_wave:,.0f} Hz, lam = {lam*1000:.1f} mm; jet <= v_phi)",
+        f"  Lobe radius = {DIMS['plasma_lobe_ratio']}x disc r = {lobe_m*1000:.0f} mm",
+        f"  Lobe area = {a_lobe:.4f} m^2;  72 lobes merge -> "
+        f"{pc.clutch_area_m2:.2f} m^2 clutch region",
+        "",
+        "POWER + THRUST SHARE (sea level, dry):",
+        f"  P_pod = ({DIMS['fusion_power_kw']}kW - 0.8kW house) / 72 "
+        f"= {pod_w:.0f} W",
+        f"  F_pod ~ F_total/72 = {d_dry['F']:.0f}/72 = {f_pod:.1f} N",
+        f"  P_ion share = {p_ion_w/1000.0:.2f} kW total across array",
+        f"  Corona seed = {DIMS['plasma_ion_seed']*1e6:.1f} ppm "
+        f"-> k_seed = {DIMS['plasma_ion_seed']*1e6/(DIMS['plasma_ion_seed']*1e6+0.4):.3f}",
+        "",
+        "WEAR / LIFE:",
+        f"  Rated {DIMS['pod_design_life_h']:.0f} h per pod; graceful",
+        "  degradation -- each dead pod trims merged coupling",
+        "  ~1/72, never a single-point failure.",
+        "  UW note: rim duct = 25mm waterjet intake (ambient water",
+        "  is reaction mass; pods seal via iris, not the reserve).",
+    ]
+    return Part("pod_twin", "CLUTCH POD DIGITAL TWIN -- exploded 100%",
                 m, specs, 0, np.array([0, 0, 0]), C_PLASMA)
 
 
@@ -10699,7 +12100,7 @@ class FrameSystem:
 
 
 # =============================================================================
-# UPGRADE SYSTEMS  -- 15 new feature classes for Mjalnor'MV1.17
+# UPGRADE SYSTEMS  -- 15 new feature classes for MJOLNIR Mk.VIII
 # =============================================================================
 
 class StealthMode:
@@ -12443,9 +13844,13 @@ class SuitPhysics:
         if hasattr(s, 'muscle'):
             health = sum(s.muscle.sublayer_health) / s.muscle.SUBLAYERS
         return [
+            ("strike_face",  DIMS["strike_stop_psi"],                 DIMS["strike_leak_frac"]),
+            ("sic_tiles",    DIMS["sic_stop_psi"],                    DIMS["sic_leak_frac"]),
             ("outer",        DIMS["outer_stop_psi"] * integ,          DIMS["outer_leak_frac"]),
+            ("crush_zone",   DIMS["crush_stop_psi"] * integ,          DIMS["crush_leak_frac"]),
             ("intermediate", DIMS["inter_stop_psi"] * integ,          DIMS["inter_leak_frac"]),
             ("middle",       DIMS["middle_stop_psi"] * stiff * health, DIMS["middle_leak_frac"]),
+            ("spall_liner",  DIMS["spall_stop_psi"],                  DIMS["spall_leak_frac"]),
         ]
 
     def impact_breakdown(self, impact_psi):
@@ -12483,6 +13888,148 @@ class SuitPhysics:
         integrity, and STF stiffening -- see impact_breakdown()."""
         _, felt, pct = self.impact_breakdown(impact_psi)
         return felt, pct
+
+    # Load-cone half-angles (rad) for quasi-static blunt strikes -- how far
+    # each ply spreads the loaded area before handing the force down-chain.
+    # The auxetic ply's whole job is lateral expansion, so it carries the
+    # widest cone; brittle ceramics barely spread at all.
+    BLUNT_CONE_RAD = {
+        "strike_face": 0.30, "sic_tiles": 0.30, "outer": 0.61,
+        "crush_zone": 0.50, "intermediate": 1.05, "middle": 0.79,
+        "spall_liner": 0.50,
+    }
+
+    def strike_breakdown(self, force_n, face_m2, duration_s, braced=None):
+        """Blunt-strike model for warhammer-class blows -- a momentum and
+        quasi-static-load problem, NOT a penetrator's point pressure.
+
+        Physics: J = F*t impulse is conserved -- no armor can delete
+        momentum, only redirect it. The suit's answer is the BRACE REFLEX:
+        Spider-Sense (auto_aim) sees the strike 0.2-0.5s out, the MR
+        dampers slam every joint shut, the stance plants, STF stiffens the
+        garment rigid, and the frame becomes a strut that routes the
+        impulse INTO THE GROUND. The gimbaled clutch pods also vector
+        against the blow for the contact window (small but real opposing
+        impulse). Only the un-shunted fraction reaches the pilot.
+
+        What the chain itself does:
+          1) spreads the contact force over a growing area (per-ply load
+             cone), so local pressure stays far below ply capacities;
+          2) densifies crushable plies ONLY where pressure crosses the
+             crush onset (20% of capacity) -- below onset a ply transmits
+             elastically and absorbs nothing but strain energy;
+          3) reports what the pilot rides out: felt pressure at the body
+             interface, deceleration g-load, and launch velocity.
+
+        braced=None -> auto-detect from live state (Spider-Sense dodge
+        recommendation or an active defense stance). braced=True rates the
+        design capability: joints slam locked by definition.
+
+        Returns (rows, felt_psi, g_load, launch_ms, verdict) where
+        rows = [(ply_name, local_pressure_psi), ...]."""
+        thick = {"strike_face": DIMS["strike_face_mm"],
+                 "sic_tiles": DIMS["sic_tile_mm"],
+                 "outer": DIMS["uhmwpe_ply_mm"],
+                 "crush_zone": DIMS["crush_zone_mm"],
+                 "intermediate": DIMS["intermediate_thick_mm"],
+                 "middle": DIMS["middle_thick_mm"],
+                 "spall_liner": DIMS["spall_liner_mm"]}
+        s = self.state
+        # --- brace detection: did the suit see it coming? ---
+        if braced is None:
+            braced = bool(
+                getattr(getattr(s, "auto_aim", None), "dodge_recommended",
+                        False)
+                or getattr(s, "defense_active", False)
+                or getattr(getattr(s, "defense", None), "active", False))
+        locked_frac = 0.0
+        if hasattr(s, 'frame') and getattr(s.frame, 'joint_locked', None):
+            locked_frac = (sum(1 for v in s.frame.joint_locked.values() if v)
+                           / max(len(s.frame.joint_locked), 1))
+        stf = hasattr(s, 'muscle') and s.muscle.stf_stiffened
+        anchored = (hasattr(s, 'maglev')
+                    and getattr(s.maglev, 'surface_attached', False))
+        shield_up = (bool(braced) or
+                     (hasattr(s, 'tshield')
+                      and getattr(s.tshield, 'is_deployed', False)))
+        if braced:
+            # BRACED: the reflex package -- joints slam shut, the STF
+            # spikes rigid, stance plants, the forearm shield arm adds a
+            # second strut branch, and the stance turns ~30 deg to take
+            # the blow glancing -> the frame routes the impulse into the
+            # ground. Maglev boots clamped to a deck raise the ceiling.
+            bypass = 0.80
+            if stf:
+                bypass += 0.05   # already-stiffened garment couples better
+            if shield_up:
+                bypass += 0.03   # forearm shield arm = second strut branch
+            if anchored:
+                bypass += 0.10   # maglev boots clamped to deck
+            bypass = min(0.90 if anchored else 0.85, bypass)
+        else:
+            # SURPRISED: only whatever joints happen to be locked help.
+            bypass = 0.10 + 0.20 * locked_frac
+        # --- opposing terms: pod counter-thrust + eshield discharge ---
+        f_counter = 0.0
+        if hasattr(s, 'max_thrust_n'):
+            try:
+                f_counter = max(0.0, s.max_thrust_n())
+            except Exception:
+                f_counter = 0.0
+        # Energy shield: a discharge barrier is not a wall -- against a
+        # massive slow strike it only soaks a bounded slice (~2.5 kN),
+        # unlike its 95% vaporization rating vs hypervelocity projectiles.
+        f_eshield = 2500.0 if (
+            braced or getattr(getattr(s, 'eshield', None), 'active', False)
+        ) else 0.0
+        f_now = max(0.0, float(force_n) - f_counter - f_eshield)
+        if braced:
+            f_now *= 0.85   # glancing coupling (stance turned ~30 deg)
+        r = math.sqrt(max(face_m2, 1e-6) / math.pi)
+        rows = []
+        intact, breach = True, None
+        e_abs_j = 0.0
+        for name, stop_psi, leak in self.impact_layer_stack():
+            area = math.pi * r * r
+            p_psi = f_now / area / 6894.76
+            rows.append((name, p_psi))
+            if p_psi > stop_psi and breach is None:
+                intact = False
+                breach = name
+            # Densification work only happens past the crush onset; the
+            # absorbed energy is real work (p * V * densify * depth_frac),
+            # and the force consumed is that work over the crush distance.
+            onset = 0.20 * stop_psi
+            if p_psi > onset:
+                depth_frac = min(1.0, (p_psi - onset)
+                                 / max(stop_psi - onset, 1e-9))
+                t_m = thick[name] / 1000.0
+                e_j = p_psi * 6894.76 * area * t_m * 0.6 * depth_frac
+                e_abs_j += e_j
+                f_now = max(0.0, f_now - e_j / (t_m * 0.6))
+            r += thick[name] / 1000.0 * math.tan(self.BLUNT_CONE_RAD[name])
+        a_fin = math.pi * r * r
+        f_body = f_now * (1.0 - bypass)
+        felt = f_body / a_fin / 6894.76
+        g = f_body / self.total_mass / 9.81
+        launch = f_body * duration_s / self.total_mass
+        if not intact:
+            verdict = f"BREACHED @ {breach}"
+        elif g < 20.0:
+            verdict = "NEUTRALIZED -- braced stance"
+        elif g < 35.0:
+            verdict = "HOLDS -- pilot rides it"
+        elif g < 80.0:
+            verdict = "THROWN -- pilot survives"
+        elif g < 150.0:
+            verdict = "INJURY -- blunt trauma"
+        else:
+            verdict = "FATAL"
+        self._last_strike = {"e_abs_j": e_abs_j, "spread_m2": a_fin,
+                             "intact": intact, "braced": braced,
+                             "bypass": bypass, "counter_n": f_counter,
+                             "shield_up": shield_up, "anchored": anchored}
+        return rows, felt, g, launch, verdict
 
     def fall_damage_check(self, fall_height_ft, surface="concrete"):
         """Check if a fall from given height causes injury.
@@ -12584,6 +14131,7 @@ class SuitRenderer:
         self.layer_focus = None  # for layer view: 0=inner,1=middle,2=inter,3=outer
         self.auto_rotate = True  # slow auto-rotation in model view
         self.auto_rotate_speed = 0.15  # rad/s
+        self._frame_cache = None   # static-scene emitted-polygons cache
 
     def isolate_cycle(self, step):
         n = len(self.parts)
@@ -12616,58 +14164,76 @@ class SuitRenderer:
         lx, ly, lz = self.light
         default_ang = angles.get("default", 0.0)
         cull = self.cull
+        area_min = self.min_area * max(1.0, self.dist / 3.2)
 
         hi = self.selected if self.selected is not None else self.hovered
         polys, labels, screeninfo = [], [], []
 
-        for pi, part in enumerate(self.parts):
-            if self.isolate is not None and pi != self.isolate:
-                continue
-            if self.view == "assembly" and part.order > self.assembled:
-                dim = 0.28
-            else:
-                dim = 1.0
-            off = self._part_offset(part, state) + gshift - self.free
-            highlight = (pi == hi)
-            want_info = ((interactive or (self.show_labels and font))
-                         and not (self.view == "assembly" and part.order > self.assembled))
-            bx0 = by0 = 1e18; bx1 = by1 = -1e18; zmin = 1e18; got = False
+        iso = self.isolate
+        # Whole-scene cache: when nothing animates (zero throttle -> no
+        # turbine spin, no hover bob, no gshift) and the camera/view key is
+        # unchanged, the emitted polygon list is identical -- skip emit+sort.
+        cacheable = state.throttle <= 0.001
+        ck = (round(self.az, 5), round(self.el, 5), round(self.dist, 4),
+              round(self.pan[0], 1), round(self.pan[1], 1),
+              (rect.x, rect.y, rect.w, rect.h), self.view, iso,
+              self.assembled, round(self.explode_amt, 3),
+              self.selected, self.hovered, self.show_labels, interactive,
+              bool(font), tuple(sorted(angles.items())), self.cull,
+              tuple(self.free))
+        fc = self._frame_cache
+        if cacheable and fc is not None and fc[0] == ck:
+            polys, labels, screeninfo = fc[1], fc[2], fc[3]
+        else:
+            for pi, part in enumerate(self.parts):
+                if iso is not None and not (pi in iso if isinstance(
+                        iso, (set, list, tuple)) else pi == iso):
+                    continue
+                if self.view == "assembly" and part.order > self.assembled:
+                    dim = 0.28
+                else:
+                    dim = 1.0
+                off = self._part_offset(part, state) + gshift - self.free
+                highlight = (pi == hi)
+                want_info = ((interactive or (self.show_labels and font))
+                             and not (self.view == "assembly" and part.order > self.assembled))
+                bx0 = by0 = 1e18; bx1 = by1 = -1e18; zmin = 1e18; got = False
 
-            for m in part.meshes:
-                wv = m.world_verts(angles.get(m.group, default_ang)) + off
-                cam = wv @ Rcam.T
-                cam[:, 2] += self.dist
-                col = m.color
-                if m.emissive:
-                    col = _mix(col, (255, 255, 255), 0.25)
-                if dim < 0.99:
-                    col = (int(col[0] * dim), int(col[1] * dim), int(col[2] * dim))
-                if highlight:
-                    col = _mix(col, (255, 255, 255), 0.30)
+                for b in part.batches():
+                    wv = _batch_world(b, angles.get(b["group"], default_ang)) + off
+                    cam = wv @ Rcam.T
+                    cam[:, 2] += self.dist
+                    col = b["color"]
+                    if b["emissive"]:
+                        col = _mix(col, (255, 255, 255), 0.25)
+                    if dim < 0.99:
+                        col = (int(col[0] * dim), int(col[1] * dim), int(col[2] * dim))
+                    if highlight:
+                        col = _mix(col, (255, 255, 255), 0.30)
 
-                z = cam[:, 2]
-                safe = np.where(z > 0.05, z, 1e9)
-                sx = cx + focal * cam[:, 0] / safe
-                sy = cy - focal * cam[:, 1] / safe
-                _emit_polys(polys, cam, sx, sy, col, self.light, cull, m.emissive,
-                            _face_groups(m), self.min_area, highlight)
-                if want_info:
-                    vmask = z > 0.05
-                    if vmask.any():
-                        vx = sx[vmask]; vy = sy[vmask]
-                        bx0 = min(bx0, float(vx.min())); bx1 = max(bx1, float(vx.max()))
-                        by0 = min(by0, float(vy.min())); by1 = max(by1, float(vy.max()))
-                        zmin = min(zmin, float(z[vmask].min())); got = True
+                    z = cam[:, 2]
+                    safe = np.where(z > 0.05, z, 1e9)
+                    sx = cx + focal * cam[:, 0] / safe
+                    sy = cy - focal * cam[:, 1] / safe
+                    _emit_polys(polys, cam, sx, sy, col, self.light, cull,
+                                b["emissive"], b["faces"], area_min, highlight)
+                    if want_info:
+                        vmask = z > 0.05
+                        if vmask.any():
+                            vx = sx[vmask]; vy = sy[vmask]
+                            bx0 = min(bx0, float(vx.min())); bx1 = max(bx1, float(vx.max()))
+                            by0 = min(by0, float(vy.min())); by1 = max(by1, float(vy.max()))
+                            zmin = min(zmin, float(z[vmask].min())); got = True
 
-            if want_info and got:
-                pcx = 0.5 * (bx0 + bx1); pcy = 0.5 * (by0 + by1)
-                rad = 0.5 * math.hypot(bx1 - bx0, by1 - by0) + 6
-                screeninfo.append((pi, pcx, pcy, rad, zmin))
-                if self.show_labels and font and (self.view != "full" or highlight):
-                    labels.append((zmin, (pcx, pcy), part.name, highlight))
-
-        # Paint solids (far -> near)
-        polys.sort(key=lambda t: t[0], reverse=True)
+                if want_info and got:
+                    pcx = 0.5 * (bx0 + bx1); pcy = 0.5 * (by0 + by1)
+                    rad = 0.5 * math.hypot(bx1 - bx0, by1 - by0) + 6
+                    screeninfo.append((pi, pcx, pcy, rad, zmin))
+                    if self.show_labels and font and (self.view != "full" or highlight):
+                        labels.append((zmin, (pcx, pcy), part.name, highlight))
+            # Paint solids (far -> near)
+            polys.sort(key=lambda t: t[0], reverse=True)
+            self._frame_cache = (ck, polys, labels, screeninfo) if cacheable else None
         do_out = len(polys) < OUTLINE_MAX_POLYS
         dpoly = pygame.draw.polygon
         for _, pts, fcol, hl in polys:
@@ -13115,17 +14681,17 @@ class FlightRenderer:
         Rb = rot_z(state.roll) @ rot_x(state.pitch) @ rot_y(state.yaw)
 
         for part in self.parts:
-            for m in part.meshes:
-                lv = m.world_verts(angles.get(m.group, default_ang))
+            for b in part.batches():
+                lv = _batch_world(b, angles.get(b["group"], default_ang))
                 wv = (lv @ Rb.T) + state.pos + gshift
                 camv = (wv - cam) @ R.T
                 z = camv[:, 2]
                 safe = np.where(z > 0.06, z, 1e9)
                 sx = cx + focal * camv[:, 0] / safe
                 sy = cy - focal * camv[:, 1] / safe
-                _emit_polys(polys, camv, sx, sy, m.color, self.light,
-                            self.cull, getattr(m, "emissive", False),
-                            _face_groups(m), self.min_area, False, znear=0.06)
+                _emit_polys(polys, camv, sx, sy, b["color"], self.light,
+                            self.cull, b["emissive"], b["faces"],
+                            self.min_area, False, znear=0.06)
 
         polys.sort(key=lambda t: t[0], reverse=True)
         do_out = len(polys) < OUTLINE_MAX_POLYS
@@ -13330,7 +14896,7 @@ def draw_hud(surf, rect, state, physics, font, font_sm):
     # Left panel: vitals + 6-DOF + atmosphere (responsive width)
     lp_w = min(240, int(rect.w * 0.19))
     _panel(surf, x, y, lp_w, 250, 200)
-    surf.blit(font.render("Mjalnor'MV1.17 -- FLIGHT HUD", True, C_ACCENT), (x + 8, y + 6))
+    surf.blit(font.render("MJOLNIR Mk.VIII -- FLIGHT HUD", True, C_ACCENT), (x + 8, y + 6))
 
     speed = np.linalg.norm(state.velocity)
     lines = [
@@ -13779,8 +15345,16 @@ def draw_game_hud(surf, rect, state, font, font_sm):
 # INFO OVERLAY  -- part specs display
 # =============================================================================
 
+_WRAP_CACHE = {}
+
+
 def _wrap_text(text, font, max_width):
-    """Wrap text to fit within max_width pixels. Returns list of lines."""
+    """Wrap text to fit within max_width pixels. Returns list of lines.
+    Memoized — dossiers re-wrap identical strings every frame."""
+    key = (id(font), text, max_width)
+    hit = _WRAP_CACHE.get(key)
+    if hit is not None:
+        return hit
     words = text.split()
     lines = []
     current = []
@@ -13794,6 +15368,9 @@ def _wrap_text(text, font, max_width):
             current = [w]
     if current:
         lines.append(" ".join(current))
+    if len(_WRAP_CACHE) > 12000:
+        _WRAP_CACHE.clear()
+    _WRAP_CACHE[key] = lines
     return lines
 
 
@@ -13883,222 +15460,6 @@ def _draw_part_icon(surf, x, y, size, icon_type, color):
         pygame.draw.circle(surf, color, (cx, cy), r, 1)
 
 
-def draw_info(surf, rect, parts, selected, font, font_sm, scroll_y=0):
-    """Draw comprehensive info/about panel for selected part with sub-components, dimensions, connectors, and performance."""
-    if selected is None or selected >= len(parts):
-        return
-    part = parts[selected]
-
-    # Panel dimensions (responsive to screen width)
-    pw = min(360, int(rect.w * 0.28))
-    x = rect.x + rect.w - pw - 10
-    y = rect.y + 10
-    max_h = rect.h - 40
-
-    # Build all content sections as (label, lines, color) tuples
-    sections = []
-
-    # Description
-    desc_lines = _wrap_text(part.description, font_sm, pw - 20) if part.description else []
-    if desc_lines:
-        sections.append(("ABOUT", desc_lines, C_TEXT))
-
-    # Dimensions
-    if getattr(part, 'dimensions', ''):
-        sections.append(("DIMENSIONS", [part.dimensions], C_FIBER))
-
-    # Specs
-    if part.specs:
-        sections.append(("SPECS", [f"  {s}" for s in part.specs], C_TEXT))
-
-    # Sub-components
-    sub_comps = getattr(part, 'sub_components', [])
-    if sub_comps:
-        sub_lines = []
-        for sc in sub_comps:
-            name = sc.get("name", "?")
-            count = sc.get("count", 1)
-            detail = sc.get("detail", "")
-            sub_lines.append(f"  [{count}x] {name}")
-            if detail:
-                for dl in _wrap_text(detail, font_sm, pw - 36):
-                    sub_lines.append(f"      {dl}")
-        sections.append(("SUB-COMPONENTS & GEAR", sub_lines, C_FIBER))
-
-    # Materials
-    if part.materials:
-        sections.append(("MATERIALS", [f"  - {m}" for m in part.materials], C_FIBER))
-
-    # Connectors
-    connectors = getattr(part, 'connectors', [])
-    if connectors:
-        sections.append(("CONNECTORS & MOUNTING", [f"  > {c}" for c in connectors], C_WARN))
-
-    # Performance
-    perf = getattr(part, 'performance', [])
-    if perf:
-        sections.append(("PERFORMANCE", [f"  * {p}" for p in perf], C_OK))
-
-    # Blueprint notes
-    bp_lines = _wrap_text(part.blueprint_notes, font_sm, pw - 20) if part.blueprint_notes else []
-    if bp_lines:
-        sections.append(("BLUEPRINT", bp_lines, C_WARN))
-
-    # Build details
-    bd = getattr(part, 'build_details', {})
-    if bd:
-        bd_lines = []
-        bd_lines.append(f"  Time: {bd.get('time_min', '?')} min  |  Difficulty: {bd.get('difficulty', '?')}")
-        bd_lines.append(f"  Torque: {bd.get('torque', 'N/A')}")
-        tools = bd.get('tools', [])
-        if tools:
-            bd_lines.append("  Tools required:")
-            for t in tools:
-                bd_lines.append(f"      - {t}")
-        notes = bd.get('notes', '')
-        if notes:
-            for nl in _wrap_text(notes, font_sm, pw - 20):
-                bd_lines.append(f"  {nl}")
-        sections.append(("BUILD DETAILS", bd_lines, C_ACCENT2))
-
-    # Calculate total content height (for scroll)
-    content_h = 40 + 20  # header + category
-    for label, lines, col in sections:
-        content_h += 16 + len(lines) * 14 + 10
-    content_h += 24  # footer
-
-    # Clamp scroll_y
-    max_scroll = max(0, content_h - max_h)
-    scroll_y = max(0, min(scroll_y, max_scroll))
-
-    h = min(content_h, max_h)
-
-    _panel(surf, x, y, pw, h, 235)
-
-    # Clip to panel for scrolling
-    old_clip = surf.get_clip()
-    surf.set_clip(pygame.Rect(x + 2, y + 2, pw - 4, h - 4))
-
-    # Header: icon + name (fixed, doesn't scroll)
-    _draw_part_icon(surf, x + 6, y + 6, 24, getattr(part, 'icon_type', ''), part.color)
-    surf.blit(font.render(part.name, True, C_ACCENT), (x + 36, y + 8))
-
-    # Category + layer + weight (fixed)
-    cy = y + 32
-    cat_text = part.category if part.category else "Component"
-    layer_text = f"Layer {getattr(part, 'layer_num', part.order)}"
-    weight_text = f"{part.weight_kg:.1f} kg" if part.weight_kg > 0 else ""
-    info_line = f"{cat_text}  |  {layer_text}  |  {weight_text}"
-    surf.blit(font_sm.render(info_line, True, C_DIM), (x + 8, cy))
-
-    cy += 20
-    pygame.draw.line(surf, C_DIM, (x + 8, cy), (x + pw - 8, cy), 1)
-    cy += 6 - scroll_y  # Apply scroll offset
-
-    # Draw each section (with scroll offset)
-    for label, lines, col in sections:
-        if cy > y + h - 10:
-            break
-        if cy + 14 + len(lines) * 14 + 10 < y + 40:
-            cy += 16 + len(lines) * 14 + 10
-            continue
-        surf.blit(font_sm.render(label, True, C_ACCENT2), (x + 8, cy))
-        cy += 14
-        for line in lines:
-            if cy > y + h - 10:
-                break
-            if cy >= y + 38:
-                surf.blit(font_sm.render(line, True, col), (x + 8, cy))
-            cy += 14
-        cy += 4
-        if y + 40 < cy < y + h - 4:
-            pygame.draw.line(surf, (160, 168, 180), (x + 8, cy), (x + pw - 8, cy), 1)
-        cy += 6
-
-    # Footer: mesh stats (always visible at bottom)
-    surf.set_clip(old_clip)
-    if content_h > max_h:
-        # Draw scroll indicator bar
-        bar_x = x + pw - 6
-        bar_h = max(20, int(h * h / content_h))
-        bar_y = y + int(scroll_y / max_scroll * (h - bar_h)) if max_scroll > 0 else y
-        pygame.draw.rect(surf, (140, 150, 165), (bar_x, y + 2, 4, h - 4), 1)
-        pygame.draw.rect(surf, C_DIM, (bar_x, bar_y, 4, bar_h))
-    # Footer stats
-    foot_y = y + h - 16
-    pygame.draw.line(surf, C_DIM, (x + 8, foot_y - 2), (x + pw - 8, foot_y - 2), 1)
-    stats = f"Meshes: {part.mesh_count}  Verts: {part.vertex_count:,}  Faces: {part.face_count:,}"
-    surf.blit(font_sm.render(stats, True, C_DIM), (x + 8, foot_y))
-
-
-def draw_part_browser(surf, rect, parts, font, font_sm, selected=None):
-    """Draw a scrollable part browser showing all 12 parts with quick stats.
-    Returns list of (orig_idx, click_rect) for interactive selection."""
-    pw = min(280, int(rect.w * 0.22))
-    x = rect.x + 10
-    y = rect.y + 10
-
-    # Sort parts by layer number for logical display
-    sorted_parts = sorted(enumerate(parts), key=lambda p: getattr(p[1], 'layer_num', p[1].order))
-
-    row_h = 42
-    header_h = 30
-    h = header_h + len(sorted_parts) * row_h + 10
-    h = min(h, rect.h - 40)
-
-    _panel(surf, x, y, pw, h, 230)
-    surf.blit(font.render("SUIT COMPONENTS", True, C_ACCENT), (x + 8, y + 6))
-    surf.blit(font_sm.render(f"{len(parts)} parts  |  {sum(p.weight_kg for p in parts):.1f} kg total  |  click to select",
-                            True, C_DIM), (x + 8, y + 22))
-
-    hit_rects = []
-    cy = y + header_h
-    for idx, (orig_idx, part) in enumerate(sorted_parts):
-        is_sel = (orig_idx == selected)
-        bg_col = (200, 206, 214) if is_sel else (225, 230, 236)
-        row_rect = pygame.Rect(x + 4, cy, pw - 8, row_h - 2)
-        pygame.draw.rect(surf, bg_col, row_rect)
-        if is_sel:
-            pygame.draw.rect(surf, C_ACCENT, row_rect, 1)
-        hit_rects.append((orig_idx, row_rect))
-
-        # Icon
-        _draw_part_icon(surf, x + 8, cy + 4, 28, getattr(part, 'icon_type', ''), part.color)
-
-        # Name (truncated)
-        name = part.name
-        if font_sm.size(name)[0] > pw - 50:
-            while font_sm.size(name + "...")[0] > pw - 50 and len(name) > 3:
-                name = name[:-1]
-            name += "..."
-        name_col = C_ACCENT if is_sel else C_TEXT
-        surf.blit(font_sm.render(name, True, name_col), (x + 42, cy + 4))
-
-        # Category + weight + sub-component count
-        cat = part.category if part.category else ""
-        wt = f"{part.weight_kg:.1f}kg" if part.weight_kg > 0 else ""
-        sub_count = sum(sc.get("count", 1) for sc in getattr(part, 'sub_components', []))
-        sub_txt = f"{sub_count} pcs" if sub_count > 0 else ""
-        surf.blit(font_sm.render(f"{cat}  {wt}  {sub_txt}", True, C_DIM), (x + 42, cy + 20))
-
-        # Layer badge
-        layer = getattr(part, 'layer_num', part.order)
-        layer_col = C_OK if layer == 0 else C_FIBER if layer <= 2 else C_WARN if layer <= 4 else C_ACCENT2
-        layer_txt = f"L{layer}"
-        surf.blit(font_sm.render(layer_txt, True, layer_col), (x + pw - 24, cy + 4))
-
-        # Difficulty indicator
-        bd = getattr(part, 'build_details', {})
-        diff = bd.get('difficulty', '')
-        if diff:
-            diff_col = C_OK if diff == "Easy" else C_WARN if diff == "Medium" else (255, 100, 100) if diff == "Hard" else (255, 60, 60)
-            surf.blit(font_sm.render(diff[0], True, diff_col), (x + pw - 24, cy + 20))
-
-        cy += row_h
-
-    return hit_rects
-
-
 def draw_blueprint(surf, rect, parts, font, font_sm):
     """Draw assembly blueprint showing layer stack diagram, body cross-section, and build order."""
     pw = min(420, rect.w - 40)
@@ -14111,7 +15472,7 @@ def draw_blueprint(surf, rect, parts, font, font_sm):
     h = min(520, rect.h - 80)
     _panel(surf, x, y, pw, h, 240)
     surf.blit(font.render("BUILD BLUEPRINT -- ASSEMBLY ORDER", True, C_ACCENT), (x + 8, y + 6))
-    surf.blit(font_sm.render("Mjalnor'MV1.17 layer stack (inside -> outside)", True, C_DIM),
+    surf.blit(font_sm.render("MJOLNIR Mk.VIII layer stack (inside -> outside)", True, C_DIM),
               (x + 8, y + 22))
 
     # Draw body cross-section silhouette (left side)
@@ -14266,7 +15627,7 @@ def draw_suit_overview(surf, rect, parts, font, font_sm, cfg=None):
     y = rect.y + 60
     h = min(480, rect.h - 80)
     _panel(surf, x, y, pw, h, 240)
-    surf.blit(font.render("SUIT OVERVIEW -- MJALNOR'MV1.17", True, C_ACCENT), (x + 8, y + 6))
+    surf.blit(font.render("SUIT OVERVIEW -- MJOLNIR Mk.VIII", True, C_ACCENT), (x + 8, y + 6))
     surf.blit(font_sm.render(f"Aggregate specifications across all {len(parts)} components", True, C_DIM),
               (x + 8, y + 22))
 
@@ -14425,13 +15786,13 @@ def audit_dims_coverage():
 def selftest():
     """Headless validation: build suit, render a frame, run physics, verify specs."""
     print("=" * 70)
-    print("FLYSUIT Mjalnor'MV1.17 -- SELF TEST")
+    print("MJOLNIR Mk.VIII ASSAULT ARMOUR -- SELF TEST")
     print("=" * 70)
 
     # Build for smallest, design-center, and largest pilot
-    for label, h, w in [("Subfit (5ft0in)", DIMS["pilot_min_height_m"], DIMS["pilot_min_weight_kg"]),
-                         ("Ceiling (6ft10in)", DIMS["pilot_max_height_m"], DIMS["pilot_max_weight_kg"]),
-                         ("Design center (6ft6in)", DIMS["ref_height_m"], DIMS["ref_weight_kg"])]:
+    for label, h, w in [("Floor (6ft2in)", DIMS["pilot_min_height_m"], DIMS["pilot_min_weight_kg"]),
+                         ("Ceiling (6ft5in)", DIMS["pilot_max_height_m"], DIMS["pilot_max_weight_kg"]),
+                         ("Design centre (6ft4.25in)", DIMS["ref_height_m"], DIMS["ref_weight_kg"])]:
         print(f"\n--- Building suit for {label} pilot ({h*100:.0f}cm, {w:.1f}kg) ---")
         parts, tcfg, cfg = build_suit(h, w)
         total_meshes = sum(len(p.meshes) for p in parts)
@@ -14477,6 +15838,24 @@ def selftest():
     print(f"  Plasma view: {plasma_sc.name} ({len(plasma_sc.meshes)} meshes)")
     print(f"  PASS: 16 integrated showcases with meshes + math-proof specs")
 
+    # Operational capability dossiers (SYSTEMS tab CAPABILITIES section)
+    assert len(CAP_SYS_ITEMS) >= 10, \
+        f"Expected >=10 capability entries, got {len(CAP_SYS_ITEMS)}"
+    cap_names = " ".join(n for n, _, _ in CAP_SYS_ITEMS)
+    for need in ("JUMP ASSIST", "DEFENSE AI", "AUTO-AIM", "SPIDER-SENSE",
+                 "STEALTH", "MAGLEV", "GRAPPLE", "DIVE", "EMERGENCY",
+                 "ACTIVE DEFENSE", "VERA"):
+        assert need in cap_names, f"Missing capability entry: {need}"
+    for cn, (rk, rv), cdoc in CAP_SYS_ITEMS:
+        assert rk == "suit" and isinstance(rv, list) and rv, \
+            f"{cn}: capability render must be a non-empty suit-subset"
+        assert "OPERATIONAL CODE" in cdoc, f"{cn}: must document its code path"
+        assert "LIVE STATE" in cdoc, f"{cn}: must surface live telemetry"
+        for k in rv:
+            assert k in PART_DB, f"{cn}: suit key {k} not in PART_DB"
+    print(f"  PASS: {len(CAP_SYS_ITEMS)} operational capability dossiers "
+          f"(function + code path + live state)")
+
     # One-size-fits-all conformance: the suit conforms to the pilot body with
     # NO tailoring -- build_suit scales every segment with pilot height and the
     # frame telescopes to match (fit suit, one-size-fits-all)
@@ -14498,11 +15877,11 @@ def selftest():
     print(f"  PASS: suit conforms 5ft0in-6ft10in with no tailoring (scaled mesh + telescoping frame)")
 
     # Optimized fit band: the frame's telescoping + actuator mid-stroke are
-    # centered on the 6ft6in design pilot, so every pilot inside the
-    # 6ft2in-6ft10in band sits near mid-stroke (maximum rigidity margin in
-    # both directions). The 5ft0in subfit pilot fits inside travel. Requests
-    # outside the rated envelope clamp — never crash, never NaN.
-    print("\n--- Optimized Fit Band Validation (6ft2in-6ft10in, subfit 5ft0in) ---")
+    # centered on the 6ft4.25in design pilot, so every pilot inside the
+    # 6ft4in-6ft4.5in band sits near mid-stroke (maximum rigidity margin in
+    # both directions). The 5ft0in-6ft10in rated pilots fit inside travel.
+    # Requests outside the rated envelope clamp — never crash, never NaN.
+    print("\n--- Optimized Fit Band Validation (6ft4in-6ft4.5in, rated 5ft0in-6ft10in) ---")
     fr = FrameSystem()
     for h in (DIMS["pilot_opt_min_m"], DIMS["ref_height_m"], DIMS["pilot_opt_max_m"]):
         fr.set_pilot(h, DIMS["ref_weight_kg"])
@@ -14607,6 +15986,35 @@ def selftest():
     print(f"  Impact 600,000 PSI -> user feels {felt:,.0f} PSI ({pct:.1f}% absorbed)")
     assert pct > 98.0, f"Absorption must be >98%, got {pct:.1f}%"
     print(f"  PASS: >98% impact absorption")
+
+    # Blunt strike: Jiralhanae-class warhammer (120 kN / 0.1 s impulse).
+    # Unbraced (surprised): shell intact, pilot thrown but survives.
+    # Braced (Spider-Sense auto-brace): frame struts the impulse into the
+    # ground -> effectively NEUTRALIZED.
+    srows, felt_s, g_s, launch_s, verdict_s = phys.strike_breakdown(
+        DIMS["hammer_force_n"], DIMS["hammer_face_area_m2"],
+        DIMS["hammer_duration_s"], braced=False)
+    print(f"  Warhammer {DIMS['hammer_force_n']/1000:.0f} kN unbraced -> "
+          f"shell {'INTACT' if phys._last_strike['intact'] else 'BREACH'}, "
+          f"felt {felt_s:,.0f} PSI, {g_s:.0f}g, thrown {launch_s:.1f} m/s "
+          f"[{verdict_s}]")
+    assert phys._last_strike["intact"], "Warhammer strike must not breach the shell"
+    assert g_s < 150.0, f"Warhammer g-load {g_s:.0f}g exceeds survivable blunt trauma"
+    _rb, _fb, g_b, lv_b, verdict_b = phys.strike_breakdown(
+        DIMS["hammer_force_n"], DIMS["hammer_face_area_m2"],
+        DIMS["hammer_duration_s"], braced=True)
+    print(f"  Warhammer {DIMS['hammer_force_n']/1000:.0f} kN BRACED -> "
+          f"{g_b:.0f}g, thrown {lv_b:.1f} m/s [{verdict_b}]")
+    assert g_b < 20.0, f"Braced warhammer must be neutralized (<20g), got {g_b:.0f}g"
+    # Siege blow (5x warhammer): the full defensive package must keep the
+    # pilot out of the fatal band even at 600 kN.
+    _rs, _fs, g_s2, lv_s2, verdict_s2 = phys.strike_breakdown(
+        600000, 0.040, 0.12, braced=True)
+    print(f"  Siege blow 600 kN BRACED -> {g_s2:.0f}g, thrown "
+          f"{lv_s2:.1f} m/s [{verdict_s2}]")
+    assert phys._last_strike["intact"], "Siege blow must not breach the shell"
+    assert g_s2 < 80.0, f"Braced siege blow must be survivable (<80g), got {g_s2:.0f}g"
+    print(f"  PASS: warhammer-class strike sustained + brace-neutralized")
 
     # Jump energy
     jump_j = phys.jump_energy(DIMS["perf_jump_vertical_ft"])
@@ -16059,11 +17467,14 @@ def selftest():
           f"regime={_paudit.regime}")
     print(f"  PASS: Clutch conserves momentum and energy in both regimes")
 
-    # 6. Armor layer stopping power sum
-    total_stop = DIMS["outer_stop_psi"] + DIMS["inter_stop_psi"] + DIMS["middle_stop_psi"]
-    print(f"  Armor stopping power: {total_stop:,} PSI (outer+inter+middle)")
+    # 6. Armor layer stopping power sum (full accumulative chain)
+    total_stop = (DIMS["strike_stop_psi"] + DIMS["sic_stop_psi"]
+                  + DIMS["outer_stop_psi"] + DIMS["crush_stop_psi"]
+                  + DIMS["inter_stop_psi"] + DIMS["middle_stop_psi"]
+                  + DIMS["spall_stop_psi"])
+    print(f"  Armor stopping power: {total_stop:,} PSI (7-ply accumulative chain)")
     assert total_stop > 600000, f"Armor should stop .50 BMG (~600k PSI), total={total_stop:,}"
-    print(f"  PASS: Armor stack defeats .50 BMG ({total_stop:,} > 600,000 PSI)")
+    print(f"  PASS: Armor chain defeats .50 BMG ({total_stop:,} > 600,000 PSI)")
 
     # 7. Material property scientific plausibility checks
     print("\n  Material Property Verification:")
@@ -16265,7 +17676,7 @@ def selftest():
 def print_feasibility():
     """Print a real-world build feasibility report."""
     print("=" * 70)
-    print("FLYSUIT Mjalnor'MV1.17 -- BUILD FEASIBILITY REPORT")
+    print("MJOLNIR Mk.VIII ASSAULT ARMOUR -- BUILD FEASIBILITY REPORT")
     print("=" * 70)
 
     print("\n1. FRAME & STRUCTURE")
@@ -16297,10 +17708,13 @@ def print_feasibility():
     print(f"   Endurance: pellet store {DIMS['fusion_pellet_g']}g -> ~{pellet_yr:.0f} yr at full output")
     print(f"   Status: SPECULATIVE (plasma-clutch physics per Main.py; fusion cell is the hard part)")
 
-    print("\n3. ARMOR (4-LAYER)")
-    print(f"   Outer: graphene-UHMWPE, {DIMS['outer_max_psi']:,} PSI, NIJ {DIMS['outer_nij_level']}")
-    print(f"   Intermediate: auxetic metamaterial, Poisson={DIMS['auxetic_poisson']}")
-    print(f"   Middle: tripled DEA-STF, {DIMS['stf_max_psi']:,} PSI absorption")
+    print("\n3. ARMOR (ACCUMULATIVE CHAIN)")
+    print(f"   Chain: {DIMS['outer_max_psi']:,} PSI defeat, NIJ {DIMS['outer_nij_level']}+ "
+          f"({DIMS['outer_thick_mm']}mm shell: signature/strike/SiC/catch/crush/spall)")
+    print(f"   Soft stack: auxetic Poisson={DIMS['auxetic_poisson']} + "
+          f"tripled DEA-STF {DIMS['stf_max_psi']:,} PSI")
+    print(f"   Blunt strike: {DIMS['hammer_force_n']/1000:.0f} kN warhammer-class "
+          f"-> braced auto-brace NEUTRALIZED (frame struts impulse to ground)")
     print(f"   Inner: sensor suit, {DIMS['inner_thick_mm']}mm")
     print(f"   Total thickness: {DIMS['total_thick_mm']}mm (ultra-conformed)")
     print(f"   Status: PARTIALLY BUILDABLE (UHMWPE NIJ IV exists; auxetic + DEA near-lab)")
@@ -16428,7 +17842,7 @@ def print_feasibility():
 def print_stress_test():
     """Run suit physics across all environments."""
     print("=" * 70)
-    print("FLYSUIT Mjalnor'MV1.17 -- MULTI-ENVIRONMENT STRESS TEST")
+    print("MJOLNIR Mk.VIII ASSAULT ARMOUR -- MULTI-ENVIRONMENT STRESS TEST")
     print("=" * 70)
 
     parts, tcfg, cfg = build_suit(DIMS["ref_height_m"], DIMS["ref_weight_kg"])
@@ -16493,7 +17907,7 @@ def print_stress_test():
 def print_impact_test():
     """Simulate multi-layer impact absorption across threat levels."""
     print("=" * 70)
-    print("FLYSUIT Mjalnor'MV1.17 -- BALLISTIC IMPACT ABSORPTION TEST")
+    print("MJOLNIR Mk.VIII ASSAULT ARMOUR -- BALLISTIC IMPACT ABSORPTION TEST")
     print("=" * 70)
 
     parts, tcfg, cfg = build_suit(DIMS["ref_height_m"], DIMS["ref_weight_kg"])
@@ -16510,19 +17924,66 @@ def print_impact_test():
         ("Artillery frag",   3000000),
     ]
 
-    print(f"\n  {'Threat':25s} {'Impact PSI':>12s} {'Outer':>10s} {'Inter':>10s} "
-          f"{'Middle':>10s} {'User feels':>12s} {'Absorbed':>10s}")
+    print(f"\n  {'Threat':25s} {'Impact PSI':>12s} {'Hard plies':>11s} "
+          f"{'Soft stack':>11s} {'User feels':>12s} {'Absorbed':>10s}")
     print("  " + "-" * 90)
 
     for name, psi in threats:
         # Physically-derived per-layer propagation (ballistic-limit model).
         rows, felt, pct = phys.impact_breakdown(psi)
-        outer_abs = rows[0][1]
-        inter_abs = rows[1][1]
-        middle_abs = rows[2][1]
+        rd = dict(rows)
+        hard = (rd.get("strike_face", 0.0) + rd.get("sic_tiles", 0.0)
+                + rd.get("outer", 0.0) + rd.get("crush_zone", 0.0))
+        soft = (rd.get("intermediate", 0.0) + rd.get("middle", 0.0)
+                + rd.get("spall_liner", 0.0))
         survived = "SURVIVE" if felt < 50000 else "INJURY" if felt < 100000 else "FATAL"
-        print(f"  {name:25s} {psi:>12,} {outer_abs:>10,.0f} {inter_abs:>10,.0f} "
-              f"{middle_abs:>10,.0f} {felt:>12,.0f} {pct:>9.1f}%  [{survived}]")
+        print(f"  {name:25s} {psi:>12,} {hard:>11,.0f} {soft:>11,.0f} "
+              f"{felt:>12,.0f} {pct:>9.1f}%  [{survived}]")
+
+    # Per-ply ladder on the design threat (.50 BMG)
+    print("\n  Accumulative chain breakdown @ .50 BMG (600,000 PSI):")
+    rows, felt, pct = phys.impact_breakdown(600000)
+    for pname, absorbed in rows:
+        print(f"    {pname:14s} absorbs {absorbed:>10,.0f} PSI")
+    print(f"    {'user feels':14s}         {felt:>10,.0f} PSI  ({pct:.2f}% absorbed)")
+
+    # --- Blunt strikes: force + impulse, not point pressure ---
+    print("\n  Blunt-strike threats (momentum-conserving, cone-spread):")
+    print(f"  {'Threat':28s} {'Force':>7s} {'Shell':>7s} {'Unbraced':>20s} "
+          f"{'Braced':>20s} {'Braced+Anchored':>20s}")
+    print("  " + "-" * 104)
+    blunt = [
+        ("Jiralhanae warhammer", DIMS["hammer_force_n"],
+         DIMS["hammer_face_area_m2"], DIMS["hammer_duration_s"]),
+        ("Chieftain gravity hammer", 240000, 0.030, 0.10),
+        ("Siege blow (5x hammer)", 600000, 0.040, 0.12),
+    ]
+    _ml = getattr(getattr(phys.state, 'maglev', None), 'surface_attached', False)
+    for name, fn, fa, dt_s in blunt:
+        _r, _fu, g_u, lv_u, vv_u = phys.strike_breakdown(
+            fn, fa, dt_s, braced=False)
+        intact_u = phys._last_strike["intact"]
+        _r2, _fb, g_b, lv_b, vv_b = phys.strike_breakdown(
+            fn, fa, dt_s, braced=True)
+        intact_b = phys._last_strike["intact"]
+        if hasattr(phys.state, 'maglev'):
+            phys.state.maglev.surface_attached = True
+        _r3, _fa, g_a, lv_a, vv_a = phys.strike_breakdown(
+            fn, fa, dt_s, braced=True)
+        intact_a = phys._last_strike["intact"]
+        if hasattr(phys.state, 'maglev'):
+            phys.state.maglev.surface_attached = _ml
+        shell = "INTACT" if (intact_u and intact_b and intact_a) else "BREACH"
+        print(f"  {name:28s} {fn/1000:>5.0f}kN {shell:>7s} "
+              f"{g_u:>3.0f}g {lv_u:>4.0f}m/s {vv_u[:9]:>8s} "
+              f"{g_b:>3.0f}g {lv_b:>4.0f}m/s {vv_b[:9]:>8s} "
+              f"{g_a:>3.0f}g {lv_a:>4.0f}m/s {vv_a[:9]:>8s}")
+    print(f"  warhammer swing ~{DIMS['hammer_swing_mps']*3.6:.0f} km/h -> "
+          f"impulse {DIMS['hammer_force_n']*DIMS['hammer_duration_s']/1000:.0f} "
+          f"kN.s into {phys.total_mass:.0f} kg -- momentum is conserved:")
+    print("  BRACED = Spider-Sense reflex: joints slam, STF rigid, forearm")
+    print("  shield raised, stance turned ~30deg glancing, pods + eshield")
+    print("  counter; ANCHORED adds maglev boots clamped to the deck.")
 
     print("\n" + "=" * 70)
 
@@ -16530,7 +17991,7 @@ def print_impact_test():
 def print_energy_test():
     """Directed-energy weapon defense test — the Praetor-suit benchmark table."""
     print("=" * 70)
-    print("FLYSUIT Mjalnor'MV1.17 -- DIRECTED-ENERGY DEFENSE TEST")
+    print("MJOLNIR Mk.VIII ASSAULT ARMOUR -- DIRECTED-ENERGY DEFENSE TEST")
     print("=" * 70)
 
     state = SuitState()
@@ -16577,7 +18038,7 @@ def extreme_test():
     Any exception or non-finite result is a FAIL — the target is ZERO
     FAILURES. Returns 0 on success, 1 if any check fails."""
     print("=" * 70)
-    print("FLYSUIT Mjalnor'MV1.17 -- EXTREME ENVELOPE TEST")
+    print("MJOLNIR Mk.VIII ASSAULT ARMOUR -- EXTREME ENVELOPE TEST")
     print("=" * 70)
     failures = []
     n_checks = [0]
@@ -16900,7 +18361,7 @@ def extreme_test():
 def print_os_test():
     """Run a full SuitRTOS diagnostic: boot, tasks, crypto, BCI, AI intent, memory map."""
     print("=" * 70)
-    print("FLYSUIT Mjalnor'MV1.17 -- SuitRTOS DEEP DIAGNOSTIC")
+    print("MJOLNIR Mk.VIII ASSAULT ARMOUR -- SuitRTOS DEEP DIAGNOSTIC")
     print("=" * 70)
 
     rtos = SuitRTOS()
@@ -17035,7 +18496,7 @@ def export_obj(path, parts, verbose=False):
             v_offset += len(m.verts)
 
     with open(obj_path, "w") as f:
-        f.write("# Flysuit Mjalnor'MV1.17 exported model\n")
+        f.write("# MJOLNIR Mk.VIII Assault Armour exported model\n")
         f.write(f"# {len(all_verts)} vertices, {len(all_faces)} faces\n")
         f.write(f"mtllib flysuit.mtl\n\n")
         for v in all_verts:
@@ -17067,6 +18528,12 @@ def export_obj(path, parts, verbose=False):
 # =============================================================================
 
 class App:
+    """Tabbed Submarine-style UI: a dark top bar of clickable mode tabs,
+    a bottom hint/status bar, and per-tab panel layouts around a central
+    3D viewport.  Modes: MODEL (components + spec panel), LAYERS (wearable
+    stack dossier), ARMOR (ballistic ply + material makeup), SYSTEMS
+    (deep-dive showcases), BLUEPRINT, OVERVIEW, FLIGHT (simulator)."""
+
     def __init__(self):
         self.width = 1280
         self.height = 800
@@ -17078,20 +18545,47 @@ class App:
         self.physics = SuitPhysics(self.state, self.cfg)
         self.model_renderer = SuitRenderer(self.parts, self.cfg)
         self.flight_renderer = FlightRenderer(self.parts, self.cfg)
-        self.mode = "model"  # model | flight | layers
+        self.mode = "MODEL"  # one of MODES
+        self.running = True
         self.paused = False
+        # selection
+        self.sel_part = 0
+        self.sel_layer = None          # None = ALL layers shown
+        self.sel_showcase = 0
+        self.sel_flight_sys = 0        # FLIGHT SYSTEMS: drive-tech index
+        self.sc_zoom = 1.0             # showcase/fsys render zoom factor
+        self._pod_twin = None          # cached FLIGHT SYSTEMS pod twin
+        self.showcase_parts = None     # lazy-loaded on first SYSTEMS entry
+        self._layer_groups = suit_layer_groups(self.parts)
+        self._layer_order = [None] + sorted(self._layer_groups)
+        # overlays
         self.show_help = False
-        self.show_info = True
-        self.info_scroll = 0
-        self.browser_hit_rects = []
+        self.show_instructions = False
+        # scroll state per scrollable panel + scrollbar geometry per tag
+        self.scroll = {"spec": 0, "layer": 0, "armor": 0, "showcase": 0,
+                       "bp": 0, "ov": 0, "fsys": 0, "help": 0, "instr": 0}
+        self._sbs = {}                 # tag -> (track, thumb, max_scroll, travel)
+        self._scroll_zones = {}        # tag -> panel rect (for wheel routing)
+        self._sb_drag = None           # (tag, grab_offset_px) while dragging
+        self._layer_dossier_y = {}     # layer_num -> content y offset
+        # hit-test geometry refreshed every draw
+        self._tab_rects = {}
+        self._row_rects = []           # [(rect, kind, value)]
+        self._viewport = None          # rect where LMB orbit / RMB pan apply
+        self._export_btn = None
+        self._drag_orbit = False
+        self._drag_pan = False
         self.font = None
         self.font_sm = None
+        self.font_xs = None
+        self.font_big = None
+        self.screen = None
         self.angles = {"default": 0.0, "turbine": 0.0}
         # Input state
         self.keys_held = set()
         self.joystick = None
         self.joystick_axes = {}
-        self.mouse_pos = (0, 0)
+        self.mouse = (0, 0)
         self.mouse_buttons = (0, 0, 0)
         # Combat scenario
         self.combat_scenario = False
@@ -17107,11 +18601,6 @@ class App:
         # FPS tracking
         self.fps = 0.0
         self.show_fps = False
-        # Showcase mode (detailed component views with math proof)
-        self.show_showcase = False
-        self.showcase_idx = 0
-        self.showcase_parts = None  # lazy-loaded
-        self.showcase_scroll = 0
 
     def _init_joystick(self):
         """Initialize joystick/gamepad if available."""
@@ -17133,7 +18622,7 @@ class App:
 
     def _handle_gamepad(self, dt):
         """Process gamepad axes and buttons for flight control."""
-        if self.joystick is None or self.mode != "flight":
+        if self.joystick is None or self.mode != "FLIGHT":
             return
 
         joy = self.joystick
@@ -17235,7 +18724,7 @@ class App:
 
     def _handle_continuous_keys(self, dt):
         """Process held keys for smooth flight control using pygame.key.get_pressed()."""
-        if self.mode != "flight":
+        if self.mode != "FLIGHT":
             return
 
         keys = pygame.key.get_pressed()
@@ -17312,7 +18801,7 @@ class App:
 
     def _update_test_env(self, dt):
         """Update test environment: auto-spawn targets, scenario logic, explosions."""
-        if self.test_targets_auto and self.mode == "flight":
+        if self.test_targets_auto and self.mode == "FLIGHT":
             self.target_spawn_timer += dt
             if self.target_spawn_timer > 3.0 and len(self.state.auto_aim.targets) < 6:
                 self._spawn_test_target()
@@ -17405,440 +18894,524 @@ class App:
                 except Exception:
                     pass
 
+    # ---------- layout ----------
+    def _content_rect(self):
+        return pygame.Rect(0, TOP_BAR_H, self.width,
+                           self.height - TOP_BAR_H - BOTTOM_BAR_H)
+
+    def _model_rect(self):
+        """3D viewport in the component tabs -- between the side panels."""
+        return pygame.Rect(LEFT_PANEL_W, TOP_BAR_H,
+                           self.width - LEFT_PANEL_W - RIGHT_PANEL_W,
+                           self.height - TOP_BAR_H - BOTTOM_BAR_H)
+
+    def _reset_view(self):
+        mr = self.model_renderer
+        mr.az, mr.el, mr.dist = mr._home
+        mr.dist_target = mr.dist
+        mr.pan[:] = 0.0
+        mr.explode_amt = 0.0
+        mr.section = False
+        mr.isolate = None
+        mr.auto_rotate = True
+        self.sel_part = 0
+        self.sel_layer = None
+        for k in self.scroll:
+            self.scroll[k] = 0
+
+    def _set_mode(self, name):
+        if name == self.mode:
+            return
+        self.mode = name
+        self.model_renderer.isolate = None
+        self._sb_drag = None
+        self._drag_orbit = self._drag_pan = False
+        if self.mode == "SYSTEMS" and self.showcase_parts is None:
+            self.showcase_parts = get_all_showcases()
+        print(f"Mode: {self.mode}")
+
+    def _cycle_mode(self, step):
+        self._set_mode(MODES[(MODES.index(self.mode) + step) % len(MODES)])
+
+    def _row_select(self, kind, val, hover=False):
+        """Selection from a left-column list row (click or hover)."""
+        if kind == "part":
+            if self.sel_part != val:
+                self.scroll["spec"] = 0
+            self.sel_part = val
+        elif kind == "layer":
+            self.sel_layer = val
+            if not hover:
+                self._scroll_to_layer(val)
+        elif kind == "showcase":
+            if self.sel_showcase != val:
+                self.scroll["showcase"] = 0
+            self.sel_showcase = val
+        elif kind == "flightsys":
+            if self.sel_flight_sys != val:
+                self.scroll["fsys"] = 0
+            self.sel_flight_sys = val
+
+    def _scroll_to_layer(self, val):
+        off = self._layer_dossier_y.get(val)
+        if off is not None:
+            self.scroll["layer"] = max(0, off - 8)
+
+    def _pick(self, pos):
+        """Click in the 3D viewport -> select part / layer under the mouse."""
+        h = self.model_renderer.hovered
+        if h is None or h >= len(self.parts):
+            return
+        if self.mode == "LAYERS":
+            self.sel_layer = getattr(self.parts[h], "layer_num",
+                                     self.parts[h].order)
+            self._scroll_to_layer(self.sel_layer)
+        else:
+            if self.sel_part != h:
+                self.scroll["spec"] = 0
+            self.sel_part = h
+
+    # ---------- events ----------
+    def handle_events(self):
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT:
+                self.running = False
+            elif e.type == pygame.VIDEORESIZE:
+                self.width = max(900, e.w)
+                self.height = max(560, e.h)
+                self.screen = pygame.display.set_mode(
+                    (self.width, self.height), pygame.RESIZABLE)
+            elif e.type == pygame.KEYDOWN:
+                self.keys_held.add(e.key)
+                self.running = self._handle_key(e.key)
+            elif e.type == pygame.KEYUP:
+                self.keys_held.discard(e.key)
+            elif e.type == pygame.MOUSEMOTION:
+                self.mouse = e.pos
+                self.mouse_buttons = e.buttons
+                if self._sb_drag is not None:
+                    tag, grab = self._sb_drag
+                    if tag in self._sbs:
+                        tr, thumb, ms, travel = self._sbs[tag]
+                        frac = (e.pos[1] - tr.y - grab) / max(travel, 1)
+                        self.scroll[tag] = int(clamp(frac * ms, 0, ms))
+                    continue
+                if e.buttons[0] and self._drag_orbit:
+                    if self.mode == "FLIGHT":
+                        fr = self.flight_renderer
+                        fr.az += e.rel[0] * 0.005
+                        fr.el = clamp(fr.el + e.rel[1] * 0.005, -0.5, 1.0)
+                    else:
+                        mr = self.model_renderer
+                        mr.az += e.rel[0] * 0.005
+                        mr.el = clamp(mr.el + e.rel[1] * 0.005, -1.4, 1.4)
+                        mr.auto_rotate = False
+                if e.buttons[2] and self._drag_pan:
+                    if self.mode != "FLIGHT":
+                        self.model_renderer.pan += np.array(e.rel) * 1.0
+                else:
+                    for rr, kind, val in self._row_rects:
+                        if rr.collidepoint(e.pos):
+                            self._row_select(kind, val, hover=True)
+                            break
+            elif e.type == pygame.MOUSEWHEEL:
+                if self.show_help or self.show_instructions:
+                    tag = "help" if self.show_help else "instr"
+                    self.scroll[tag] = max(0, self.scroll[tag] - e.y * 30)
+                    continue
+                tag = next((t for t, r in self._scroll_zones.items()
+                            if r.collidepoint(self.mouse)), None)
+                if tag is not None:
+                    self.scroll[tag] = max(0, self.scroll[tag] - e.y * 30)
+                elif self.mode in ("MODEL", "LAYERS"):
+                    mr = self.model_renderer
+                    mr.dist_target = clamp(
+                        mr.dist_target - e.y * mr.dist_target * 0.09,
+                        mr.zoom_min, mr.zoom_max)
+                elif self.mode in ("SYSTEMS", "FLIGHT SYSTEMS"):
+                    self.sc_zoom = clamp(
+                        self.sc_zoom * (1.0 - e.y * 0.12), 0.35, 4.0)
+                elif self.mode == "FLIGHT":
+                    fr = self.flight_renderer
+                    fr.dist_target = clamp(
+                        fr.dist_target - e.y * fr.dist_target * 0.09, 2.0, 20.0)
+            elif e.type == pygame.MOUSEBUTTONDOWN:
+                if e.button == 3:
+                    if (self._viewport is not None
+                            and self._viewport.collidepoint(e.pos)):
+                        self._drag_pan = True
+                    continue
+                if e.button != 1:
+                    continue
+                # 1) tab bar wins
+                hit_tab = next((n for n, rr in self._tab_rects.items()
+                                if rr.collidepoint(e.pos)), None)
+                if hit_tab is not None:
+                    self._set_mode(hit_tab)
+                    continue
+                # 2) export button
+                if (self._export_btn is not None
+                        and self._export_btn.collidepoint(e.pos)):
+                    export_obj(os.path.dirname(os.path.abspath(__file__)),
+                               self.parts, verbose=True)
+                    continue
+                # 3) scrollbars
+                sb_hit = False
+                for tag, (tr, thumb, ms, travel) in self._sbs.items():
+                    if tr.inflate(8, 0).collidepoint(e.pos):
+                        if thumb.inflate(6, 4).collidepoint(e.pos):
+                            self._sb_drag = (tag, e.pos[1] - thumb.y)
+                        else:
+                            frac = ((e.pos[1] - tr.y - thumb.h / 2)
+                                    / max(travel, 1))
+                            self.scroll[tag] = int(clamp(frac * ms, 0, ms))
+                            self._sb_drag = (tag, thumb.h / 2)
+                        sb_hit = True
+                        break
+                if sb_hit:
+                    continue
+                # 4) left-column list rows
+                row_hit = False
+                for rr, kind, val in self._row_rects:
+                    if rr.collidepoint(e.pos):
+                        self._row_select(kind, val)
+                        row_hit = True
+                        break
+                if row_hit:
+                    continue
+                # 5) viewport: drag-orbit + pick / fire
+                if (self._viewport is not None
+                        and self._viewport.collidepoint(e.pos)):
+                    self._drag_orbit = True
+                    if self.mode == "FLIGHT":
+                        if self.state.auto_aim.lock_acquired:
+                            hit = self.state.auto_aim.fire(self.state.pos)
+                            print(f"FIRE: {'HIT' if hit else 'MISS'}  "
+                                  f"hit_rate={self.state.auto_aim.hit_rate:.0f}%")
+                    else:
+                        self._pick(e.pos)
+            elif e.type == pygame.MOUSEBUTTONUP:
+                if e.button == 1:
+                    self._drag_orbit = False
+                elif e.button == 3:
+                    self._drag_pan = False
+                self._sb_drag = None
+
+    # ---------- update ----------
+    def update(self, dt):
+        if not self.paused:
+            self.state.update(dt)
+            self.physics.step(dt)
+            self.angles["turbine"] += dt * self.state.throttle * 30
+            self._handle_continuous_keys(dt)
+            self._handle_gamepad(dt)
+            prev_hits = self.state.auto_aim.shots_hit
+            self._update_test_env(dt)
+            if (self.state.auto_aim.shots_hit > prev_hits
+                    and self.state.auto_aim.locked_target):
+                self._trigger_explosion(
+                    self.state.auto_aim.locked_target.pos.copy())
+                self.state.game_score += 250
+                self.state.game_combo += 1
+                self.state.game_combo_timer = 5.0
+                self.state.screen_shake = max(self.state.screen_shake, 0.4)
+
+        mr = self.model_renderer
+        mr.dist += (mr.dist_target - mr.dist) * min(1.0, dt * 5.0)
+        self.flight_renderer.dist += (self.flight_renderer.dist_target
+                                      - self.flight_renderer.dist) * min(1.0, dt * 5.0)
+
+        if (self.mode in ("MODEL", "LAYERS") and mr.auto_rotate
+                and not self._drag_orbit):
+            mr.az += dt * mr.auto_rotate_speed
+
+        # selection -> renderer sync
+        self.sel_part %= max(len(self.parts), 1)
+        if self.mode == "LAYERS":
+            if self.sel_layer is None:
+                mr.isolate = None
+            else:
+                mr.isolate = {i for i, p in enumerate(self.parts)
+                              if getattr(p, "layer_num", p.order) == self.sel_layer}
+            mr.selected = None
+        else:
+            mr.selected = (mr.isolate if isinstance(mr.isolate, int)
+                           else self.sel_part)
+
+    # ---------- draw ----------
+    def draw(self):
+        vgradient(self.screen, BG_TOP, BG_BOT)
+        self._scroll_zones = {}
+        self._row_rects = []
+        self._sbs = {}
+        self._viewport = None
+        content = self._content_rect()
+        mrect = self._model_rect()
+
+        if self.mode == "MODEL":
+            self._viewport = mrect
+            self._draw_stage(mrect)
+            self.model_renderer.render(self.screen, mrect, self.state,
+                                       self.angles, font=self.font,
+                                       interactive=True)
+            self._draw_part_list()
+            self._draw_spec_panel()
+            self._draw_suit_card(mrect)
+        elif self.mode == "LAYERS":
+            self._viewport = mrect
+            self._draw_stage(mrect)
+            self.model_renderer.render(self.screen, mrect, self.state,
+                                       self.angles, font=self.font,
+                                       interactive=True)
+            self._draw_layer_list()
+            self._draw_layer_legend(mrect)
+            self._draw_layer_dossier(mrect)
+        elif self.mode == "ARMOR":
+            self._draw_armor_view(content)
+        elif self.mode == "SYSTEMS":
+            self._draw_systems_view(content)
+        elif self.mode == "BLUEPRINT":
+            self._draw_blueprint_view(content)
+        elif self.mode == "OVERVIEW":
+            self._draw_overview_view(content)
+        elif self.mode == "FLIGHT SYSTEMS":
+            self._draw_flight_systems_view(content)
+        elif self.mode == "FLIGHT":
+            self._viewport = content
+            self.flight_renderer.render(self.screen, content, self.state,
+                                        self.angles, font=self.font)
+            draw_hud(self.screen, content, self.state, self.physics,
+                     self.font, self.font_sm)
+            draw_game_hud(self.screen, content, self.state,
+                          self.font, self.font_sm)
+            self._draw_explosions(self.screen, content, self.state)
+            if self.combat_scenario:
+                self._draw_scenario_info(self.screen, content)
+            if self.show_fps:
+                fps_txt = self.font_sm.render(
+                    f"FPS: {self.fps:.0f}  Targets: {len(self.state.auto_aim.targets)}  "
+                    f"Explosions: {len(self.explosions)}", True, C_DIM)
+                self.screen.blit(fps_txt, (content.x + 10, content.bottom - 20))
+
+        self._draw_topbar()
+        self._draw_bottombar()
+        if self.show_help:
+            self._draw_help()
+        if self.show_instructions:
+            self._draw_instructions()
+        pygame.display.flip()
+
+    def _draw_stage(self, rect):
+        """Light stage behind the suit model -- Submarine's water-bg analog."""
+        pygame.draw.rect(self.screen, UI_STAGE, rect)
+        for i in range(16):
+            y = rect.y + int(rect.h * (i / 15.0))
+            pygame.draw.line(self.screen, (216, 221, 228),
+                             (rect.x, y), (rect.right, y), 1)
+
     def run(self):
         pygame.init()
-        pygame.display.set_caption("Flysuit Mjalnor'MV1.17 -- Hybrid Combat/Space/Undersea/Flight Suit")
-        screen = pygame.display.set_mode((self.width, self.height), pygame.RESIZABLE)
-        self.font = pygame.font.SysFont("consolas", 16)
-        self.font_sm = pygame.font.SysFont("consolas", 13)
+        pygame.display.set_caption(
+            "MJOLNIR Mk.VIII Assault Armour -- Hybrid Combat/Space/Undersea/Flight Suit")
+        self.screen = pygame.display.set_mode(
+            (self.width, self.height), pygame.RESIZABLE)
+        self.font = pygame.font.SysFont("consolas", 14)
+        self.font_sm = pygame.font.SysFont("consolas", 12)
+        self.font_xs = pygame.font.SysFont("consolas", 11)
+        self.font_big = pygame.font.SysFont("consolas", 20, bold=True)
         clock = pygame.time.Clock()
 
         self._init_joystick()
 
-        running = True
-        while running:
+        while self.running:
             dt = min(clock.tick(60) / 1000.0, 0.05)
             self.fps = clock.get_fps()
-            if not self.paused:
-                self.state.update(dt)
-                self.physics.step(dt)
-                self.angles["turbine"] += dt * self.state.throttle * 30
-                self._handle_continuous_keys(dt)
-                self._handle_gamepad(dt)
-                # Track kills for explosion trigger
-                prev_hits = self.state.auto_aim.shots_hit
-                self._update_test_env(dt)
-                if self.state.auto_aim.shots_hit > prev_hits and self.state.auto_aim.locked_target:
-                    self._trigger_explosion(self.state.auto_aim.locked_target.pos.copy())
-                    # Award points for target kill
-                    self.state.game_score += 250
-                    self.state.game_combo += 1
-                    self.state.game_combo_timer = 5.0
-                    self.state.screen_shake = max(self.state.screen_shake, 0.4)
-
-            for event in pygame.event.get():
-                if event.type == pygame.QUIT:
-                    running = False
-                elif event.type == pygame.VIDEORESIZE:
-                    self.width = event.w
-                    self.height = event.h
-                    screen = pygame.display.set_mode((event.w, event.h), pygame.RESIZABLE)
-                elif event.type == pygame.KEYDOWN:
-                    self.keys_held.add(event.key)
-                    running = self._handle_key(event.key)
-                elif event.type == pygame.KEYUP:
-                    self.keys_held.discard(event.key)
-                elif event.type == pygame.MOUSEWHEEL:
-                    # Help/instructions scroll (any mode)
-                    if self.show_help:
-                        self.help_scroll = max(0, self.help_scroll - event.y * 30)
-                    elif getattr(self, 'show_instructions', False):
-                        self.instr_scroll = max(0, getattr(self, 'instr_scroll', 0) - event.y * 30)
-                    elif self.mode == "model":
-                        # Check if mouse is over showcase panel
-                        if getattr(self, 'show_showcase', False) and self.showcase_parts:
-                            sc_pw = min(410, int(rect.w * 0.32))
-                            sc_x = rect.x + rect.w - sc_pw - 10
-                            sc_rect = pygame.Rect(sc_x, rect.y + 10, sc_pw, rect.h - 40)
-                            if sc_rect.collidepoint(self.mouse_pos):
-                                self.showcase_scroll = max(0, self.showcase_scroll - event.y * 30)
-                            else:
-                                self.model_renderer.dist_target = clamp(
-                                    self.model_renderer.dist_target - event.y * 0.5,
-                                    self.model_renderer.zoom_min, self.model_renderer.zoom_max)
-                        # Check if mouse is over info panel
-                        elif self.show_info:
-                            pw = min(360, int(rect.w * 0.28))
-                            info_x = rect.x + rect.w - pw - 10
-                            info_y = rect.y + 10
-                            info_rect = pygame.Rect(info_x, info_y, pw, rect.h - 40)
-                            if info_rect.collidepoint(self.mouse_pos):
-                                self.info_scroll = max(0, self.info_scroll - event.y * 30)
-                            else:
-                                self.model_renderer.dist_target = clamp(
-                                    self.model_renderer.dist_target - event.y * 0.5,
-                                    self.model_renderer.zoom_min, self.model_renderer.zoom_max)
-                        else:
-                            self.model_renderer.dist_target = clamp(
-                                self.model_renderer.dist_target - event.y * 0.5,
-                                self.model_renderer.zoom_min, self.model_renderer.zoom_max)
-                    elif self.mode == "flight":
-                        self.flight_renderer.dist_target = clamp(
-                            self.flight_renderer.dist_target - event.y * 0.5,
-                            2.0, 20.0)
-                elif event.type == pygame.MOUSEMOTION:
-                    self.mouse_pos = event.pos
-                    self.mouse_buttons = event.buttons
-                    if event.buttons[0]:
-                        # Don't rotate model if dragging started on an overlay
-                        if self.mode == "model":
-                            # Check if drag started on browser
-                            on_overlay = False
-                            if getattr(self, 'show_browser', False) and self.browser_hit_rects:
-                                for _, hr in self.browser_hit_rects:
-                                    if hr.collidepoint(event.pos):
-                                        on_overlay = True
-                                        break
-                            # Check info panel
-                            if not on_overlay and self.show_info:
-                                pw = min(360, int(rect.w * 0.28))
-                                info_rect = pygame.Rect(rect.x + rect.w - pw - 10, rect.y + 10, pw, rect.h - 40)
-                                if info_rect.collidepoint(event.pos):
-                                    on_overlay = True
-                            if not on_overlay:
-                                self.model_renderer.az += event.rel[0] * 0.005
-                                self.model_renderer.el = clamp(
-                                    self.model_renderer.el + event.rel[1] * 0.005, -1.4, 1.4)
-                        elif self.mode == "flight":
-                            self.flight_renderer.az += event.rel[0] * 0.005
-                            self.flight_renderer.el = clamp(
-                                self.flight_renderer.el + event.rel[1] * 0.005, -0.5, 1.0)
-                    if event.buttons[2]:
-                        if self.mode == "model":
-                            self.model_renderer.pan += np.array(event.rel) * 0.003
-                elif event.type == pygame.MOUSEBUTTONDOWN:
-                    if self.mode == "model" and event.button == 1:
-                        # Check browser click-to-select
-                        if getattr(self, 'show_browser', False) and self.browser_hit_rects:
-                            for orig_idx, hit_rect in self.browser_hit_rects:
-                                if hit_rect.collidepoint(event.pos):
-                                    self.model_renderer.selected = orig_idx
-                                    self.info_scroll = 0
-                                    break
-                    if self.mode == "flight" and event.button == 1:
-                        # Left click: fire at locked target
-                        if self.state.auto_aim.lock_acquired:
-                            hit = self.state.auto_aim.fire(self.state.pos)
-                            print(f"FIRE: {'HIT' if hit else 'MISS'}  hit_rate={self.state.auto_aim.hit_rate:.0f}%")
-
-            self.model_renderer.dist += (self.model_renderer.dist_target -
-                                         self.model_renderer.dist) * min(1.0, dt * 5.0)
-            self.flight_renderer.dist += (self.flight_renderer.dist_target -
-                                          self.flight_renderer.dist) * min(1.0, dt * 5.0)
-
-            # Auto-rotate model view when no mouse interaction
-            if self.mode == "model" and self.model_renderer.auto_rotate and not self.mouse_buttons[0]:
-                self.model_renderer.az += dt * self.model_renderer.auto_rotate_speed
-
-            screen.fill((235, 238, 242))
-            rect = pygame.Rect(0, 0, self.width, self.height)
-
-            if self.mode == "model":
-                self.model_renderer.render(screen, rect, self.state, self.angles,
-                                           font=self.font, interactive=True)
-                if self.show_info and self.model_renderer.selected is not None:
-                    draw_info(screen, rect, self.parts, self.model_renderer.selected,
-                              self.font, self.font_sm, scroll_y=self.info_scroll)
-                if getattr(self, 'show_browser', False):
-                    self.browser_hit_rects = draw_part_browser(screen, rect, self.parts, self.font, self.font_sm,
-                                     self.model_renderer.selected)
-                if getattr(self, 'show_blueprint', False):
-                    draw_blueprint(screen, rect, self.parts, self.font, self.font_sm)
-                if getattr(self, 'show_overview', False):
-                    draw_suit_overview(screen, rect, self.parts, self.font, self.font_sm, self.cfg)
-                if getattr(self, 'show_showcase', False) and self.showcase_parts:
-                    self._draw_showcase(screen, rect)
-            elif self.mode == "flight":
-                self.flight_renderer.render(screen, rect, self.state, self.angles,
-                                            font=self.font)
-                draw_hud(screen, rect, self.state, self.physics, self.font, self.font_sm)
-                draw_game_hud(screen, rect, self.state, self.font, self.font_sm)
-                self._draw_explosions(screen, rect, self.state)
-                if self.combat_scenario:
-                    self._draw_scenario_info(screen, rect)
-                if self.show_fps:
-                    fps_txt = self.font_sm.render(f"FPS: {self.fps:.0f}  Parts: {len(self.state.auto_aim.targets)}  Explosions: {len(self.explosions)}", True, C_DIM)
-                    surf.blit(fps_txt, (rect.x + 10, rect.y + rect.h - 70))
-            elif self.mode == "layers":
-                self.model_renderer.render(screen, rect, self.state, self.angles,
-                                           font=self.font, interactive=True)
-
-            self._draw_controls_bar(screen)
-            if self.show_help:
-                self._draw_help(screen)
-            if getattr(self, 'show_instructions', False):
-                self._draw_instructions(screen)
-
-            pygame.display.flip()
+            self.handle_events()
+            self.update(dt)
+            self.draw()
 
         pygame.quit()
 
+    # ---------- keys ----------
     def _handle_key(self, key):
-        if key == pygame.K_ESCAPE or key == pygame.K_q:
+        """Mode-aware key dispatch (Submarine-style).
+
+        Global: ESC/Q quit, TAB next tab, P pause.
+        Suit toggles F7-F12/ScrollLock/Pause/4/5 work in every tab.
+        FLIGHT gets its own sim keymap; the viewer tabs share the 3D keys.
+        """
+        if key in (pygame.K_ESCAPE, pygame.K_q):
             return False
-        elif key == pygame.K_TAB:
-            self.mode = {"model": "flight", "flight": "layers", "layers": "model"}[self.mode]
-            print(f"Mode: {self.mode.upper()}")
-        elif key == pygame.K_h:
-            if self.mode == "flight":
-                self.flight_renderer.show_heat = not self.flight_renderer.show_heat
-                print(f"Heat overlay: {'ON' if self.flight_renderer.show_heat else 'OFF'}")
-            else:
-                self.show_help = not self.show_help
-                if self.show_help:
-                    self.help_scroll = 0
-        elif key == pygame.K_F1:
-            self.show_instructions = not getattr(self, 'show_instructions', False)
-            if self.show_instructions:
-                self.instr_scroll = 0
-            print(f"Instructions: {'ON' if self.show_instructions else 'OFF'}")
-        elif key == pygame.K_i:
-            self.show_info = not self.show_info
-        elif key == pygame.K_u:
-            if self.mode == "model":
-                self.show_browser = not getattr(self, 'show_browser', False)
-                print(f"Part browser: {'ON' if self.show_browser else 'OFF'}")
-        elif key == pygame.K_b:
-            if self.mode == "model":
-                self.show_blueprint = not getattr(self, 'show_blueprint', False)
-                print(f"Blueprint view: {'ON' if self.show_blueprint else 'OFF'}")
-        elif key == pygame.K_0:
-            if self.mode == "model":
-                self.show_overview = not getattr(self, 'show_overview', False)
-                print(f"Suit overview: {'ON' if self.show_overview else 'OFF'}")
-        elif key == pygame.K_p:
+        if key == pygame.K_TAB:
+            self._cycle_mode(1)
+            return True
+        if key == pygame.K_p:
             self.paused = not self.paused
             print(f"Paused: {self.paused}")
+            return True
+        if self._shared_system_key(key):
+            return True
+        if self.mode == "FLIGHT":
+            self._flight_key(key)
+        else:
+            self._viewer_key(key)
+        return True
+
+    def _shared_system_key(self, key):
+        """Suit toggles that work in every tab: F7-F12 upgrades, beacon,
+        maglev, damage/EMP tests."""
+        st = self.state
+        if key == pygame.K_F7:
+            st.drones.launch_all(st.pos)
+            print(f"Drones: launched  {st.drones.status}")
+        elif key == pygame.K_F8:
+            st.drones.recall_all(st.pos)
+            print(f"Drones: recalling  {st.drones.status}")
+        elif key == pygame.K_F9:
+            ok = st.countermeasures.deploy("flare", st.pos)
+            print(f"Countermeasures: {'DEPLOYED' if ok else 'EMPTY'}  "
+                  f"remaining: {st.countermeasures.remaining}")
+        elif key == pygame.K_F10:
+            ok = st.eshield.activate()
+            print(f"Energy shield: {'ACTIVATED' if ok else 'COOLDOWN/LOW CHARGE'}  "
+                  f"{st.eshield.status}")
+        elif key == pygame.K_F11:
+            deployed = st.tshield.toggle()
+            print(f"Tactical shield: {'DEPLOYED' if deployed else 'STOWED'}  "
+                  f"{st.tshield.coverage_pct:.0f}%")
+        elif key == pygame.K_F12:
+            ok = st.stun.fire()
+            print(f"Stun: {'FIRED' if ok else 'CHARGING/EMPTY'}  {st.stun.status}")
+        elif key == pygame.K_SCROLLLOCK:
+            if st.beacon.active:
+                st.beacon.deactivate()
+                print("Emergency beacon: DEACTIVATED")
+            else:
+                st.beacon.activate(st.pos)
+                print(f"Emergency beacon: ACTIVATED  {st.beacon.status}")
+        elif key == pygame.K_PAUSE:
+            ok = st.maglev.toggle()
+            if ok:
+                st.maglev.detect_surface("steel")
+                print(f"Maglev: {'ACTIVE' if st.maglev.active else 'OFF'}  "
+                      f"{st.maglev.status}")
+        elif key == pygame.K_4:
+            st.damage_armor("outer_armor", 0.2)
+            print(f"Damage test: outer_armor="
+                  f"{st.armor_damage.get('outer_armor', 0):.0%}  "
+                  f"heal={st.self_heal_active_count}")
+        elif key == pygame.K_5:
+            blocked = st.emp_hit(intensity_db=120.0)
+            print(f"EMP TEST: {'BLOCKED' if blocked else 'BREACHED'}  "
+                  f"shield={st.emp_shield_active}")
+        else:
+            return False
+        return True
+
+    def _flight_key(self, key):
+        """Simulator keymap for the FLIGHT tab."""
+        st = self.state
+        if key == pygame.K_h:
+            self.flight_renderer.show_heat = not self.flight_renderer.show_heat
+            print(f"Heat overlay: {'ON' if self.flight_renderer.show_heat else 'OFF'}")
         elif key == pygame.K_8:
-            if self.mode == "flight":
-                self.flight_renderer.chase_cam = not self.flight_renderer.chase_cam
-                print(f"Chase camera: {'ON' if self.flight_renderer.chase_cam else 'OFF (orbit)'}")
+            self.flight_renderer.chase_cam = not self.flight_renderer.chase_cam
+            print(f"Chase camera: {'ON' if self.flight_renderer.chase_cam else 'OFF (orbit)'}")
         elif key == pygame.K_9:
             self.show_fps = not self.show_fps
             print(f"FPS overlay: {'ON' if self.show_fps else 'OFF'}")
-        elif key == pygame.K_l:
-            self.model_renderer.show_labels = not self.model_renderer.show_labels
-        elif key == pygame.K_k:
-            if self.mode == "model":
-                self.model_renderer.auto_rotate = not self.model_renderer.auto_rotate
-                print(f"Auto-rotate: {'ON' if self.model_renderer.auto_rotate else 'OFF'}")
-        elif key == pygame.K_e:
-            self.model_renderer.explode_amt = 0.5 if self.model_renderer.explode_amt < 0.1 else 0.0
-        elif key == pygame.K_x:
-            self.model_renderer.section = not self.model_renderer.section
-        elif key == pygame.K_o:
-            export_obj(os.path.dirname(os.path.abspath(__file__)), self.parts, verbose=True)
         elif key == pygame.K_r:
-            if self.mode == "flight":
-                self.state.pos = np.array([0.0, 2.0, 0.0])
-                self.state.velocity = np.zeros(3)
-                self.state.throttle = 0.0
-                self.state.throttle_target = 0.0
-                self.state.pitch = 0.0
-                self.state.roll = 0.0
-                self.state.yaw = 0.0
-                self.state.pitch_rate = 0.0
-                self.state.roll_rate = 0.0
-                self.state.yaw_rate = 0.0
-                print("Position reset")
-        # Flight throttle controls
+            st.pos = np.array([0.0, 2.0, 0.0])
+            st.velocity = np.zeros(3)
+            st.throttle = st.throttle_target = 0.0
+            st.pitch = st.roll = st.yaw = 0.0
+            st.pitch_rate = st.roll_rate = st.yaw_rate = 0.0
+            print("Position reset")
         elif key == pygame.K_SPACE:
-            self.state.throttle_target = 1.0
-            self.state.afterburner = True
+            st.throttle_target = 1.0
+            st.afterburner = True
         elif key == pygame.K_c:
-            self.state.throttle_target = 0.0
-            self.state.afterburner = False
+            st.throttle_target = 0.0
+            st.afterburner = False
         elif key == pygame.K_v:
-            self.state.throttle_target = 0.3
-            self.state.afterburner = False
+            st.throttle_target = 0.3
+            st.afterburner = False
         elif key == pygame.K_z:
-            # Altitude-hold: set throttle to hover thrust from the clutch model
-            total_mass = self.state.pilot_mass + DIMS["weight_total_kg"] + self.state.fuel_kg
-            weight_n = total_mass * self.state.env_gravity
-            max_thrust_n = self.state.max_thrust_n()
-            self.state.throttle_target = clamp(weight_n / max(max_thrust_n, 1.0), 0.0, 1.0)
-            self.state.auto_hover = True
-            print(f"Altitude-hold ON (throttle={self.state.throttle_target:.2f})")
+            total_mass = st.pilot_mass + DIMS["weight_total_kg"] + st.fuel_kg
+            weight_n = total_mass * st.env_gravity
+            st.throttle_target = clamp(
+                weight_n / max(st.max_thrust_n(), 1.0), 0.0, 1.0)
+            st.auto_hover = True
+            print(f"Altitude-hold ON (throttle={st.throttle_target:.2f})")
         elif key == pygame.K_6:
-            self.state.wing_target = 0.0 if self.state.wing_target > 0.5 else 1.0
-            print(f"Wings: {'DEPLOYED' if self.state.wing_target > 0.5 else 'STOWED'}")
-        elif key == pygame.K_LEFTBRACKET:
-            self.state.env_idx = max(0, self.state.env_idx - 1)
-            print(f"Env: {self.state.env_name}")
-        elif key == pygame.K_RIGHTBRACKET:
-            self.state.env_idx = min(len(ENVIRONMENTS) - 1, self.state.env_idx + 1)
-            print(f"Env: {self.state.env_name}")
-        elif key == pygame.K_COMMA:
-            self.model_renderer.isolate_cycle(-1)
-            self.info_scroll = 0
-        elif key == pygame.K_PERIOD:
-            self.model_renderer.isolate_cycle(1)
-            self.info_scroll = 0
-        elif key == pygame.K_1:
-            if self.mode == "model":
-                self.model_renderer.view = "full"
-                self.model_renderer.explode_amt = 0.0
-        elif key == pygame.K_2:
-            if self.mode == "model":
-                self.model_renderer.view = "exploded"
-                self.model_renderer.explode_amt = 0.5
-        elif key == pygame.K_3:
-            if self.mode == "model":
-                self.model_renderer.view = "assembly"
-                self.model_renderer.assembled = 0
-        # Combat controls
+            st.wing_target = 0.0 if st.wing_target > 0.5 else 1.0
+            print(f"Wings: {'DEPLOYED' if st.wing_target > 0.5 else 'STOWED'}")
+        elif key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET):
+            d = 1 if key == pygame.K_RIGHTBRACKET else -1
+            st.env_idx = int(clamp(st.env_idx + d, 0, len(ENVIRONMENTS) - 1))
+            print(f"Env: {st.env_name}")
         elif key == pygame.K_f:
-            if self.state.auto_aim.lock_acquired:
-                hit = self.state.auto_aim.fire(self.state.pos)
-                print(f"FIRE: {'HIT' if hit else 'MISS'}  hit_rate={self.state.auto_aim.hit_rate:.0f}%")
+            if st.auto_aim.lock_acquired:
+                hit = st.auto_aim.fire(st.pos)
+                print(f"FIRE: {'HIT' if hit else 'MISS'}  "
+                      f"hit_rate={st.auto_aim.hit_rate:.0f}%")
         elif key == pygame.K_t:
             self._spawn_test_target()
-            print(f"Target added: {len(self.state.auto_aim.targets)} total")
+            print(f"Target added: {len(st.auto_aim.targets)} total")
         elif key == pygame.K_g:
-            self.state.defense_active = not self.state.defense_active
-            if self.state.defense_active:
-                self.state.defense.state = "ALERT"
-                self.state.defense.state_time = 0.0
-            print(f"Defense AI: {'ACTIVE' if self.state.defense_active else 'STANDBY'}")
+            st.defense_active = not st.defense_active
+            if st.defense_active:
+                st.defense.state = "ALERT"
+                st.defense.state_time = 0.0
+            print(f"Defense AI: {'ACTIVE' if st.defense_active else 'STANDBY'}")
         elif key == pygame.K_j:
-            if self.state.jump.charging:
-                leg_force = self.state.muscle.force_output.get("left_leg", 0) + self.state.muscle.force_output.get("right_leg", 0)
-                self.state.jump.execute_jump(self.state.pos, muscle_force_n=leg_force, gravity=self.state.env_gravity, pilot_mass=self.state.pilot_mass)
-                print(f"JUMP: {self.state.jump.max_jump_ft}ft  duration={self.state.jump.jump_duration:.1f}s  muscle={leg_force:.0f}N")
+            if st.jump.charging:
+                leg_force = (st.muscle.force_output.get("left_leg", 0)
+                             + st.muscle.force_output.get("right_leg", 0))
+                st.jump.execute_jump(st.pos, muscle_force_n=leg_force,
+                                     gravity=st.env_gravity,
+                                     pilot_mass=st.pilot_mass)
+                print(f"JUMP: {st.jump.max_jump_ft}ft  "
+                      f"duration={st.jump.jump_duration:.1f}s  "
+                      f"muscle={leg_force:.0f}N")
             else:
-                self.state.jump.start_charge()
+                st.jump.start_charge()
                 print("Jump charging... (press J again to execute)")
         elif key == pygame.K_b:
-            self.state.auto_hover = not self.state.auto_hover
-            if self.state.auto_hover:
-                self.state.autopilot_mode = "HOVER"
-                self.state.autopilot_target_alt = max(5.0, self.state.altitude)
+            st.auto_hover = not st.auto_hover
+            if st.auto_hover:
+                st.autopilot_mode = "HOVER"
+                st.autopilot_target_alt = max(5.0, st.altitude)
             else:
-                self.state.autopilot_mode = "OFF"
-            print(f"Auto-hover: {'ON' if self.state.auto_hover else 'OFF'}  AP={self.state.autopilot_mode}")
+                st.autopilot_mode = "OFF"
+            print(f"Auto-hover: {'ON' if st.auto_hover else 'OFF'}  "
+                  f"AP={st.autopilot_mode}")
         elif key == pygame.K_n:
-            self.state.auto_level = not self.state.auto_level
-            if self.state.auto_level and self.state.autopilot_mode == "OFF":
-                self.state.autopilot_mode = "LEVEL"
-            elif not self.state.auto_level and self.state.autopilot_mode == "LEVEL":
-                self.state.autopilot_mode = "OFF"
-            print(f"Auto-level: {'ON' if self.state.auto_level else 'OFF'}  AP={self.state.autopilot_mode}")
+            st.auto_level = not st.auto_level
+            if st.auto_level and st.autopilot_mode == "OFF":
+                st.autopilot_mode = "LEVEL"
+            elif not st.auto_level and st.autopilot_mode == "LEVEL":
+                st.autopilot_mode = "OFF"
+            print(f"Auto-level: {'ON' if st.auto_level else 'OFF'}  "
+                  f"AP={st.autopilot_mode}")
         elif key == pygame.K_y:
-            # Pulse-glide autopilot: turbine pulse climb -> membrane glide cycle
-            if self.state.autopilot_mode == "PULSEGLIDE":
-                self.state.autopilot_mode = "OFF"
-                self.state.afterburner = False
-                self.state.throttle_target = 0.0
+            if st.autopilot_mode == "PULSEGLIDE":
+                st.autopilot_mode = "OFF"
+                st.afterburner = False
+                st.throttle_target = 0.0
                 print("Pulse-glide: OFF")
             else:
-                self.state.autopilot_mode = "PULSEGLIDE"
-                self.state.auto_hover = False
-                self.state.auto_level = False
-                self.state.pulse_glide_phase = "CLIMB"
-                self.state.pulse_glide_floor_alt = max(50.0, self.state.altitude)
-                self.state.pulse_glide_ceiling_alt = (self.state.pulse_glide_floor_alt
-                                                      + self.state.pulse_glide_band_m)
-                self.state._pulse_phase_start_fuel = self.state.fuel_kg
-                print(f"Pulse-glide: ON -- pulse to {self.state.pulse_glide_ceiling_alt:.0f}m, "
-                      f"glide to {self.state.pulse_glide_floor_alt:.0f}m, repeat (Y to cancel)")
-        elif key == pygame.K_F1:
-            if self.mode == "flight":
-                # Toggle HOVER autopilot
-                if self.state.autopilot_mode == "HOVER":
-                    self.state.autopilot_mode = "OFF"
-                    self.state.auto_hover = False
-                    print("Autopilot: OFF")
-                else:
-                    self.state.autopilot_mode = "HOVER"
-                    self.state.auto_hover = True
-                    self.state.autopilot_target_alt = max(5.0, self.state.altitude)
-                    print(f"Autopilot: HOVER @ {self.state.autopilot_target_alt:.0f}m")
-            else:
-                self.show_instructions = not getattr(self, 'show_instructions', False)
-                if self.show_instructions:
-                    self.instr_scroll = 0
-                print(f"Instructions: {'ON' if self.show_instructions else 'OFF'}")
-        elif key == pygame.K_F2:
-            if self.mode == "flight":
-                if self.state.autopilot_mode == "LEVEL":
-                    self.state.autopilot_mode = "OFF"
-                    self.state.auto_level = False
-                    print("Autopilot: OFF")
-                else:
-                    self.state.autopilot_mode = "LEVEL"
-                    self.state.auto_level = True
-                    print("Autopilot: LEVEL (stabilize attitude)")
-            else:
-                ok = self.state.stealth.toggle()
-                if ok:
-                    print(f"Stealth: {'ACTIVE' if self.state.stealth.active else 'OFF'}  {self.state.stealth.stealth_pct:.0f}%")
-                else:
-                    print(f"Stealth: COOLDOWN {self.state.stealth.cooldown_timer:.1f}s")
-        elif key == pygame.K_F3:
-            if self.mode == "flight":
-                if self.state.autopilot_mode == "LAND":
-                    self.state.autopilot_mode = "OFF"
-                    print("Autopilot: OFF (landing cancelled)")
-                else:
-                    self.state.autopilot_mode = "LAND"
-                    print("Autopilot: LAND (descending to ground)")
-            else:
-                mode = self.state.vision.cycle_mode()
-                print(f"Vision mode: {mode.upper()}  {self.state.vision.mode_label}")
-        elif key == pygame.K_F4:
-            if self.mode == "flight":
-                if self.state.autopilot_mode == "ORBIT":
-                    self.state.autopilot_mode = "OFF"
-                    print("Autopilot: OFF")
-                else:
-                    self.state.autopilot_mode = "ORBIT"
-                    self.state.autopilot_orbit_center = self.state.pos.copy()
-                    self.state.autopilot_orbit_center[1] = max(10.0, self.state.altitude)
-                    self.state.autopilot_target_alt = self.state.autopilot_orbit_center[1]
-                    self.state.autopilot_orbit_angle = 0.0
-                    print(f"Autopilot: ORBIT @ r={self.state.autopilot_orbit_radius:.0f}m h={self.state.autopilot_target_alt:.0f}m")
-            else:
-                if self.state.grapple.deployed:
-                    self.state.grapple.release()
-                    print("Grapple: RELEASED")
-                else:
-                    if self.state.auto_aim.locked_target is not None:
-                        ok = self.state.grapple.fire(self.state.auto_aim.locked_target.pos, self.state.pos)
-                    else:
-                        target = self.state.pos + np.array([0, 20, -20])
-                        ok = self.state.grapple.fire(target, self.state.pos)
-                    print(f"Grapple: {'FIRED' if ok else 'OUT OF RANGE'}  {self.state.grapple.status}")
-        elif key == pygame.K_F5:
-            if self.mode == "flight":
-                if self.state.autopilot_mode == "NAVIGATE":
-                    self.state.autopilot_mode = "OFF"
-                    print("Autopilot: OFF")
-                else:
-                    self.state.autopilot_mode = "NAVIGATE"
-                    self.state.autopilot_target_alt = max(15.0, self.state.altitude)
-                    print(f"Autopilot: NAVIGATE @ {self.state.autopilot_target_alt:.0f}m")
-            else:
-                if self.state.grapple.deployed:
-                    self.state.grapple.winch_active = not self.state.grapple.winch_active
-                    print(f"Grapple winch: {'ON' if self.state.grapple.winch_active else 'OFF'}")
-        elif key == pygame.K_F6:
-            if self.mode == "flight":
-                self.state.invert_pitch = not self.state.invert_pitch
-                print(f"Pitch invert: {'ON (S=nose down, W=nose up)' if self.state.invert_pitch else 'OFF (W=nose down, S=nose up)'}")
-            else:
-                ok = self.state.parachute.deploy()
-                print(f"Parachute: {'DEPLOYED' if ok else 'ALREADY DEPLOYED/PACKED'}  {self.state.parachute.status}")
-        # Test environment controls
+                st.autopilot_mode = "PULSEGLIDE"
+                st.auto_hover = False
+                st.auto_level = False
+                st.pulse_glide_phase = "CLIMB"
+                st.pulse_glide_floor_alt = max(50.0, st.altitude)
+                st.pulse_glide_ceiling_alt = (st.pulse_glide_floor_alt
+                                              + st.pulse_glide_band_m)
+                st._pulse_phase_start_fuel = st.fuel_kg
+                print(f"Pulse-glide: ON -- pulse to "
+                      f"{st.pulse_glide_ceiling_alt:.0f}m, glide to "
+                      f"{st.pulse_glide_floor_alt:.0f}m, repeat (Y to cancel)")
         elif key == pygame.K_u:
             self.test_targets_auto = not self.test_targets_auto
             print(f"Auto-targets: {'ON' if self.test_targets_auto else 'OFF'}")
@@ -17848,322 +19421,2520 @@ class App:
                 self.scenario_wave = 0
                 self.scenario_kills = 0
                 self.scenario_timer = 0.0
-                self.scenario_spawn_timer = 8.0  # first wave in 2s
-                self.state.auto_aim.targets.clear()
-                self.state.auto_aim.tracked_targets.clear()
+                self.scenario_spawn_timer = 8.0
+                st.auto_aim.targets.clear()
+                st.auto_aim.tracked_targets.clear()
                 print("COMBAT SCENARIO: STARTED - waves every 10s")
             else:
-                print(f"COMBAT SCENARIO: ENDED - {self.scenario_kills} kills in {self.scenario_timer:.0f}s")
-        elif key == pygame.K_5:
-            # EMP test
-            blocked = self.state.emp_hit(intensity_db=120.0)
-            print(f"EMP TEST: {'BLOCKED' if blocked else 'BREACHED'}  shield={self.state.emp_shield_active}")
-        elif key == pygame.K_4:
-            # Damage test
-            self.state.damage_armor("outer_armor", 0.2)
-            print(f"Damage test: outer_armor={self.state.armor_damage.get('outer_armor', 0):.0%}  heal={self.state.self_heal_active_count}")
-        # Squad controls
+                print(f"COMBAT SCENARIO: ENDED - {self.scenario_kills} kills "
+                      f"in {self.scenario_timer:.0f}s")
         elif key == pygame.K_7:
-            self.state.auto_aim.add_squad_member(
-                f"alpha-{len(self.state.auto_aim.squad_members)}",
-                self.state.pos + np.random.uniform(-200, 200, 3))
-            sq = self.state.auto_aim.get_squad_status()
+            st.auto_aim.add_squad_member(
+                f"alpha-{len(st.auto_aim.squad_members)}",
+                st.pos + np.random.uniform(-200, 200, 3))
+            sq = st.auto_aim.get_squad_status()
             print(f"Squad: {sq['members']} members ({sq['active']} active)")
-        # --- Upgrade system controls (model mode only, F7-F12) ---
-        elif key == pygame.K_F7:
-            self.state.drones.launch_all(self.state.pos)
-            print(f"Drones: launched  {self.state.drones.status}")
-        elif key == pygame.K_F8:
-            self.state.drones.recall_all(self.state.pos)
-            print(f"Drones: recalling  {self.state.drones.status}")
-        elif key == pygame.K_F9:
-            ok = self.state.countermeasures.deploy("flare", self.state.pos)
-            print(f"Countermeasures: {'DEPLOYED' if ok else 'EMPTY'}  remaining: {self.state.countermeasures.remaining}")
-        elif key == pygame.K_F10:
-            ok = self.state.eshield.activate()
-            print(f"Energy shield: {'ACTIVATED' if ok else 'COOLDOWN/LOW CHARGE'}  {self.state.eshield.status}")
-        elif key == pygame.K_F11:
-            deployed = self.state.tshield.toggle()
-            print(f"Tactical shield: {'DEPLOYED' if deployed else 'STOWED'}  {self.state.tshield.coverage_pct:.0f}%")
-        elif key == pygame.K_F12:
-            ok = self.state.stun.fire()
-            print(f"Stun: {'FIRED' if ok else 'CHARGING/EMPTY'}  {self.state.stun.status}")
-        elif key == pygame.K_SCROLLLOCK:
-            if self.state.beacon.active:
-                self.state.beacon.deactivate()
-                print("Emergency beacon: DEACTIVATED")
-            else:
-                self.state.beacon.activate(self.state.pos)
-                print(f"Emergency beacon: ACTIVATED  {self.state.beacon.status}")
-        elif key == pygame.K_PAUSE:
-            ok = self.state.maglev.toggle()
+        elif key == pygame.K_F1:
+            self._ap_mode("HOVER", hover=True)
+        elif key == pygame.K_F2:
+            self._ap_mode("LEVEL", level=True)
+        elif key == pygame.K_F3:
+            self._ap_mode("LAND")
+        elif key == pygame.K_F4:
+            self._ap_mode("ORBIT", orbit=True)
+        elif key == pygame.K_F5:
+            self._ap_mode("NAVIGATE")
+        elif key == pygame.K_F6:
+            st.invert_pitch = not st.invert_pitch
+            print(f"Pitch invert: {'ON (S=nose down, W=nose up)' if st.invert_pitch else 'OFF (W=nose down, S=nose up)'}")
+
+    def _ap_mode(self, mode, hover=False, level=False, orbit=False):
+        """Autopilot mode toggle for FLIGHT F1-F5."""
+        st = self.state
+        if st.autopilot_mode == mode:
+            st.autopilot_mode = "OFF"
+            st.auto_hover = False
+            st.auto_level = False
+            print("Autopilot: OFF")
+            return
+        st.autopilot_mode = mode
+        if hover:
+            st.auto_hover = True
+            st.autopilot_target_alt = max(5.0, st.altitude)
+            print(f"Autopilot: HOVER @ {st.autopilot_target_alt:.0f}m")
+        elif level:
+            st.auto_level = True
+            print("Autopilot: LEVEL (stabilize attitude)")
+        elif orbit:
+            st.autopilot_orbit_center = st.pos.copy()
+            st.autopilot_orbit_center[1] = max(10.0, st.altitude)
+            st.autopilot_target_alt = st.autopilot_orbit_center[1]
+            st.autopilot_orbit_angle = 0.0
+            print(f"Autopilot: ORBIT @ r={st.autopilot_orbit_radius:.0f}m "
+                  f"h={st.autopilot_target_alt:.0f}m")
+        elif mode == "NAVIGATE":
+            st.autopilot_target_alt = max(15.0, st.altitude)
+            print(f"Autopilot: NAVIGATE @ {st.autopilot_target_alt:.0f}m")
+        else:
+            print(f"Autopilot: {mode} (descending to ground)"
+                  if mode == "LAND" else f"Autopilot: {mode}")
+
+    def _viewer_key(self, key):
+        """Keys for the non-flight tabs (MODEL/LAYERS/ARMOR/SYSTEMS/...)."""
+        mr = self.model_renderer
+        st = self.state
+        if key == pygame.K_h:
+            self.show_help = not self.show_help
+            self.scroll["help"] = 0
+        elif key == pygame.K_F1:
+            self.show_instructions = not self.show_instructions
+            self.scroll["instr"] = 0
+            print(f"Instructions: {'ON' if self.show_instructions else 'OFF'}")
+        elif key == pygame.K_F2:
+            ok = st.stealth.toggle()
             if ok:
-                self.state.maglev.detect_surface("steel")
-                print(f"Maglev: {'ACTIVE' if self.state.maglev.active else 'OFF'}  {self.state.maglev.status}")
-        elif key == pygame.K_s:
-            if self.mode == "model":
-                self.show_showcase = not self.show_showcase
-                if self.show_showcase and self.showcase_parts is None:
-                    # Showcases are integrated into this file (single-file build)
-                    self.showcase_parts = get_all_showcases()
-                self.showcase_scroll = 0
-                print(f"Showcase: {'ON' if self.show_showcase else 'OFF'}")
-        elif key == pygame.K_LEFTBRACKET:
-            if self.show_showcase and self.showcase_parts:
-                self.showcase_idx = (self.showcase_idx - 1) % len(self.showcase_parts)
-                self.showcase_scroll = 0
-                print(f"Showcase: {self.showcase_parts[self.showcase_idx].name}")
-        elif key == pygame.K_RIGHTBRACKET:
-            if self.show_showcase and self.showcase_parts:
-                self.showcase_idx = (self.showcase_idx + 1) % len(self.showcase_parts)
-                self.showcase_scroll = 0
-                print(f"Showcase: {self.showcase_parts[self.showcase_idx].name}")
-        return True
+                print(f"Stealth: {'ACTIVE' if st.stealth.active else 'OFF'}  "
+                      f"{st.stealth.stealth_pct:.0f}%")
+            else:
+                print(f"Stealth: COOLDOWN {st.stealth.cooldown_timer:.1f}s")
+        elif key == pygame.K_F3:
+            mode = st.vision.cycle_mode()
+            print(f"Vision mode: {mode.upper()}  {st.vision.mode_label}")
+        elif key == pygame.K_F4:
+            if st.grapple.deployed:
+                st.grapple.release()
+                print("Grapple: RELEASED")
+            else:
+                if st.auto_aim.locked_target is not None:
+                    ok = st.grapple.fire(st.auto_aim.locked_target.pos, st.pos)
+                else:
+                    ok = st.grapple.fire(st.pos + np.array([0, 20, -20]),
+                                         st.pos)
+                print(f"Grapple: {'FIRED' if ok else 'OUT OF RANGE'}  "
+                      f"{st.grapple.status}")
+        elif key == pygame.K_F5:
+            if st.grapple.deployed:
+                st.grapple.winch_active = not st.grapple.winch_active
+                print(f"Grapple winch: {'ON' if st.grapple.winch_active else 'OFF'}")
+        elif key == pygame.K_F6:
+            ok = st.parachute.deploy()
+            print(f"Parachute: {'DEPLOYED' if ok else 'ALREADY DEPLOYED/PACKED'}  "
+                  f"{st.parachute.status}")
+        elif key == pygame.K_o:
+            export_obj(os.path.dirname(os.path.abspath(__file__)),
+                       self.parts, verbose=True)
+        elif key == pygame.K_e and self.mode in ("MODEL", "LAYERS"):
+            mr.explode_amt = 0.0 if mr.explode_amt > 0.01 else 0.5
+        elif key == pygame.K_x and self.mode in ("MODEL", "LAYERS"):
+            mr.section = not mr.section
+        elif key == pygame.K_l and self.mode in ("MODEL", "LAYERS"):
+            mr.show_labels = not mr.show_labels
+        elif key == pygame.K_k and self.mode in ("MODEL", "LAYERS"):
+            mr.auto_rotate = not mr.auto_rotate
+            print(f"Auto-rotate: {'ON' if mr.auto_rotate else 'OFF'}")
+        elif key == pygame.K_r:
+            self._reset_view()
+        elif key in (pygame.K_COMMA, pygame.K_PERIOD) and self.mode == "MODEL":
+            mr.isolate_cycle(-1 if key == pygame.K_COMMA else 1)
+            if isinstance(mr.isolate, int):
+                self.sel_part = mr.isolate
+            self.scroll["spec"] = 0
+        elif key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET) \
+                and self.mode == "SYSTEMS":
+            self._cycle_showcase(-1 if key == pygame.K_LEFTBRACKET else 1)
+        elif key in (pygame.K_LEFTBRACKET, pygame.K_RIGHTBRACKET) \
+                and self.mode == "FLIGHT SYSTEMS":
+            self._cycle_flight_sys(-1 if key == pygame.K_LEFTBRACKET else 1)
+        elif key in (pygame.K_UP, pygame.K_DOWN,
+                     pygame.K_LEFT, pygame.K_RIGHT):
+            self._arrow_key(1 if key in (pygame.K_DOWN, pygame.K_RIGHT)
+                            else -1)
+
+    def _cycle_showcase(self, d):
+        if not self.showcase_parts:
+            return
+        total = len(self.showcase_parts) + len(CAP_SYS_ITEMS)
+        self.sel_showcase = (self.sel_showcase + d) % total
+        self.scroll["showcase"] = 0
+        if self.sel_showcase < len(self.showcase_parts):
+            print(f"Showcase: {self.showcase_parts[self.sel_showcase].name}")
+        else:
+            print(f"Capability: {CAP_SYS_ITEMS[self.sel_showcase - len(self.showcase_parts)][0]}")
+
+    def _cycle_flight_sys(self, d):
+        self.sel_flight_sys = (self.sel_flight_sys + d) % len(FLIGHT_SYS_ITEMS)
+        self.scroll["fsys"] = 0
+        print(f"Flight system: {FLIGHT_SYS_ITEMS[self.sel_flight_sys][0]}")
+
+    def _arrow_key(self, d):
+        if self.mode == "MODEL":
+            self.sel_part = (self.sel_part + d) % len(self.parts)
+            self.scroll["spec"] = 0
+        elif self.mode == "LAYERS":
+            i = self._layer_order.index(self.sel_layer)
+            self.sel_layer = self._layer_order[
+                (i + d) % len(self._layer_order)]
+        elif self.mode == "SYSTEMS":
+            self._cycle_showcase(d)
+        elif self.mode == "FLIGHT SYSTEMS":
+            self._cycle_flight_sys(d)
+        elif self.mode in ("ARMOR", "BLUEPRINT", "OVERVIEW"):
+            tag = {"ARMOR": "armor", "BLUEPRINT": "bp",
+                   "OVERVIEW": "ov"}[self.mode]
+            self.scroll[tag] = max(0, self.scroll[tag] + d * 54)
+
+    # =================  SUBMARINE-STYLE CHROME  =================
+    def _scroll_draw(self, tag, zone, content_h):
+        """Draw a scrollbar at `zone`'s right edge; register hit-geometry."""
+        self._sbs.pop(tag, None)
+        if content_h <= zone.h or zone.h < 40:
+            self.scroll[tag] = 0
+            return
+        ms = content_h - zone.h
+        self.scroll[tag] = int(clamp(self.scroll[tag], 0, ms))
+        tr = pygame.Rect(zone.right - 9, zone.y + 4, 5, zone.h - 8)
+        pygame.draw.rect(self.screen, (60, 70, 84), tr, border_radius=2)
+        th = max(24, int(tr.h * zone.h / content_h))
+        ty = tr.y + int((tr.h - th) * (self.scroll[tag] / ms))
+        thumb = pygame.Rect(tr.x, ty, tr.w, th)
+        pygame.draw.rect(self.screen, (140, 150, 165), thumb, border_radius=2)
+        self._sbs[tag] = (tr, thumb, ms, max(1, tr.h - th))
+
+    def _wrap(self, text, w, font=None):
+        f = font or self.font_xs
+        return _wrap_text(text, f, w) if text else []
+
+    def _draw_topbar(self):
+        """Submarine top bar: title block left, mode tabs right."""
+        scr = self.screen
+        _dpanel(scr, 6, 4, self.width - 12, TOP_BAR_H - 6, 235)
+        scr.blit(self.font_big.render("MJOLNIR", True, UI_TEXT), (16, 9))
+        scr.blit(self.font_xs.render("Mk.VIII Assault Armour", True, UI_DIM),
+                 (106, 15))
+        scr.blit(self.font_xs.render(MODE_BLURB[self.mode], True, UI_ACCENT),
+                 (16, 27))
+        # tabs, right-aligned
+        self._tab_rects = {}
+        tx = self.width - 14
+        for name in reversed(MODES):
+            tw = self.font_xs.size(name)[0] + 22
+            rr = pygame.Rect(tx - tw, 8, tw, TOP_BAR_H - 12)
+            self._tab_rects[name] = rr
+            act = name == self.mode
+            hov = rr.collidepoint(self.mouse)
+            pygame.draw.rect(scr,
+                             UI_ACCENT if act
+                             else (UI_PANEL_HI if hov else (52, 62, 76)),
+                             rr, border_radius=4)
+            img = self.font_xs.render(name, True,
+                                      UI_PANEL if act else UI_TEXT)
+            scr.blit(img, img.get_rect(center=rr.center))
+            tx = rr.x - 6
+        # export button left of tabs
+        bw = self.font_xs.size("EXPORT OBJ")[0] + 18
+        self._export_btn = pygame.Rect(tx - bw - 6, 8, bw, TOP_BAR_H - 12)
+        hov = self._export_btn.collidepoint(self.mouse)
+        pygame.draw.rect(scr, UI_PANEL_HI if hov else (52, 62, 76),
+                         self._export_btn, border_radius=4)
+        img = self.font_xs.render("EXPORT OBJ", True, UI_TEXT)
+        scr.blit(img, img.get_rect(center=self._export_btn.center))
+
+    def _draw_bottombar(self):
+        """Submarine bottom bar: mode hints left, live status right."""
+        scr = self.screen
+        y = self.height - BOTTOM_BAR_H + 8
+        _dpanel(scr, 6, y, self.width - 12, BOTTOM_BAR_H - 14, 235)
+        # left: per-mode hint, up to 2 wrapped lines
+        for i, ln in enumerate(
+                self._wrap(MODE_HINT[self.mode], self.width - 340)[:2]):
+            scr.blit(self.font_xs.render(ln, True, UI_DIM),
+                     (18, y + 10 + i * 13))
+        # right: live status
+        sx = self.width - 312
+        st = self.state
+        if self.mode == "FLIGHT":
+            lines = [
+                f"ALT {st.altitude:6.0f}m   THR {st.throttle * 100:3.0f}%",
+                f"SPD {np.linalg.norm(st.velocity):5.0f}m/s  "
+                f"FUEL {st.fuel_kg:4.1f}kg  AP {st.autopilot_mode}",
+            ]
+        else:
+            mr = self.model_renderer
+            zoom = int(mr._home[2] / max(mr.dist, 0.01) * 100)
+            lines = [
+                f"ZOOM {zoom:3d}%   "
+                f"{'EXPLODED' if mr.explode_amt > 0.01 else 'ASSEMBLED'}"
+                f"{'  SECTION' if mr.section else ''}",
+                f"PARTS {len(self.parts):2d}   "
+                f"WEIGHT {sum(p.weight_kg for p in self.parts):5.1f}kg"
+                f"   NIJ {DIMS['outer_nij_level']}+",
+            ]
+        for i, ln in enumerate(lines):
+            scr.blit(self.font_xs.render(ln, True, UI_ACCENT),
+                     (sx, y + 10 + i * 13))
+        # status chips: PAUSED / FPS
+        cy = y + 36
+        cx = self.width - 312
+        for txt, col in (("P PAUSED" if self.paused else "", UI_WARN),
+                         (f"{self.fps:3.0f} FPS" if self.show_fps else "",
+                          UI_DIM)):
+            if not txt:
+                continue
+            w = self.font_xs.size(txt)[0] + 12
+            pygame.draw.rect(scr, (52, 62, 76), (cx, cy, w, 14),
+                             border_radius=3)
+            scr.blit(self.font_xs.render(txt, True, col), (cx + 6, cy + 2))
+            cx += w + 6
+
+    # ---------- MODEL tab ----------
+    def _draw_part_list(self):
+        """Left column: clickable list of all suit parts."""
+        scr = self.screen
+        h = min(self._content_rect().h - 16,
+                66 + len(self.parts) * 20)
+        _dpanel(scr, 8, TOP_BAR_H + 8, LEFT_PANEL_W - 16, h)
+        scr.blit(self.font_sm.render("COMPONENTS", True, UI_ACCENT),
+                 (20, TOP_BAR_H + 16))
+        scr.blit(self.font_xs.render(
+            f"{len(self.parts)} parts -- click / hover to select",
+            True, UI_DIM), (20, TOP_BAR_H + 30))
+        y = TOP_BAR_H + 50
+        for i, p in enumerate(self.parts):
+            rr = pygame.Rect(14, y - 3, LEFT_PANEL_W - 28, 19)
+            self._row_rects.append((rr, "part", i))
+            hov = rr.collidepoint(self.mouse)
+            sel = i == self.sel_part
+            if sel or hov:
+                pygame.draw.rect(scr, UI_PANEL_HI, rr, border_radius=3)
+            pygame.draw.rect(scr, p.color, (20, y + 1, 8, 8))
+            nm = p.name.split("(")[0].strip()
+            while nm and self.font_xs.size(f"{i + 1} {nm}")[0] > LEFT_PANEL_W - 62:
+                nm = nm[:-1]
+            col = UI_SEL if sel else (UI_TEXT if hov else UI_DIM)
+            scr.blit(self.font_xs.render(f"{i + 1} {nm}", True, col), (34, y))
+            y += 20
+        y += 6
+        scr.blit(self.font_xs.render(",/. isolate  click model = select",
+                                     True, UI_DIM), (20, y))
+
+    def _draw_spec_panel(self):
+        """Right column: scrollable spec dossier for the selected part."""
+        scr = self.screen
+        p = self.parts[self.sel_part]
+        x = self.width - RIGHT_PANEL_W + 8
+        pr = pygame.Rect(x, TOP_BAR_H + 8, RIGHT_PANEL_W - 16,
+                         self._content_rect().h - 16)
+        _dpanel(scr, *pr, alpha=235)
+        self._scroll_zones["spec"] = pr
+        w = pr.w - 22
+        lines = self._spec_lines(p, w)
+        line_h, top = 14, 30
+        content_h = top + len(lines) * line_h + 10
+        scr.set_clip(pr.inflate(-4, -4))
+        scr.blit(self.font_sm.render(p.name.upper(), True, UI_ACCENT),
+                 (pr.x + 12, pr.y + 8))
+        meta = f"{p.category}  |  layer L{p.layer_num}  |  {p.weight_kg:.2f}kg"
+        while meta and self.font_xs.size(meta)[0] > w:
+            meta = meta[:-1]
+        scr.blit(self.font_xs.render(meta, True, UI_DIM), (pr.x + 12, pr.y + 22))
+        ly = pr.y + top + 8 - self.scroll["spec"]
+        for text, sty in lines:
+            if ly > pr.bottom - 6:
+                break
+            if ly + line_h >= pr.y + top:
+                col = {"h": UI_ACCENT, "t": UI_TEXT, "d": UI_DIM,
+                       "w": UI_WARN, "g": UI_GOOD, "s": UI_SEL}.get(
+                    sty, UI_TEXT)
+                scr.blit(self.font_xs.render(text, True, col), (pr.x + 12, ly))
+            ly += line_h
+        scr.set_clip(None)
+        self._scroll_draw("spec",
+                          pygame.Rect(pr.x, pr.y + top, pr.w, pr.h - top),
+                          content_h - top)
+
+    def _spec_lines(self, p, w):
+        """(text, style) lines for the part dossier.  Styles: h=header,
+        t=text, d=dim, w=warn, g=good, s=select."""
+        out = []
+        def sec(title):
+            out.append(("", "d"))
+            out.append(("-- " + title + " " + "-" * 22, "h"))
+        for dl in self._wrap(p.description, w):
+            out.append((dl, "t"))
+        if p.specs:
+            sec("SPECS")
+            for s in p.specs:
+                for i, dl in enumerate(self._wrap("- " + s, w)):
+                    out.append((dl if i == 0 else "  " + dl, "t"))
+        if p.materials:
+            sec("MATERIALS")
+            for m in p.materials:
+                for i, dl in enumerate(self._wrap("- " + m, w)):
+                    out.append((dl if i == 0 else "  " + dl, "d"))
+        if p.sub_components:
+            sec("SUB-COMPONENTS")
+            for sc in p.sub_components:
+                nm = f"{sc['name']}  x{sc['count']}"
+                for i, dl in enumerate(self._wrap(nm, w)):
+                    out.append((dl if i == 0 else "  " + dl, "s"))
+                for dl in self._wrap("    " + sc["detail"], w):
+                    out.append((dl, "d"))
+        if p.dimensions:
+            sec("DIMENSIONS")
+            for dl in self._wrap(p.dimensions, w):
+                out.append((dl, "t"))
+        if p.connectors:
+            sec("CONNECTORS")
+            for c in p.connectors:
+                for i, dl in enumerate(self._wrap("- " + c, w)):
+                    out.append((dl if i == 0 else "  " + dl, "t"))
+        if p.performance:
+            sec("PERFORMANCE")
+            for pf in p.performance:
+                for i, dl in enumerate(self._wrap("- " + pf, w)):
+                    out.append((dl if i == 0 else "  " + dl, "g"))
+        live = self._part_live_lines(p)
+        if live:
+            sec("LIVE DATA")
+            out += [(ln, "w") for ln in live]
+        if p.blueprint_notes:
+            sec("ASSEMBLY NOTES")
+            for dl in self._wrap(p.blueprint_notes, w):
+                out.append((dl, "d"))
+        bd = p.build_details or {}
+        if bd:
+            sec("BUILD")
+            out.append((f"time {bd.get('time_min', 0)}min   "
+                        f"difficulty {bd.get('difficulty', '?')}   "
+                        f"torque {bd.get('torque', 'n/a')}", "t"))
+            tools = bd.get("tools") or []
+            if tools:
+                for dl in self._wrap("tools: " + ", ".join(tools), w):
+                    out.append((dl, "d"))
+            for dl in self._wrap(str(bd.get("notes", "")), w):
+                out.append((dl, "d"))
+        return out
+
+    def _part_live_lines(self, p):
+        """Live telemetry lines for the selected part, from SuitState."""
+        st = self.state
+        k = p.key
+        out = []
+        if k == "middle_layer":
+            fo = getattr(st.muscle, "force_output", {})
+            if fo:
+                out.append("muscle out: " + "  ".join(
+                    f"{n.split('_')[0]} {v:4.0f}N" for n, v in
+                    list(fo.items())[:4]))
+            out.append(f"strength boost: {DIMS['muscle_boost_x']}x  "
+                       f"stf: {DIMS['stf_max_psi']:,}psi")
+        elif k == "outer_armor":
+            dmg = getattr(st, "armor_damage", {})
+            if dmg:
+                out.append("damage: " + "  ".join(
+                    f"{n.split('_')[0]} {v:.0%}" for n, v in
+                    list(dmg.items())[:4]) or "none")
+            out.append(f"self-heal active: {st.self_heal_active_count}")
+            out.append(f"shield: {st.tshield.coverage_pct:.0f}% "
+                       f"{'DEPLOYED' if st.tshield.deployed else 'stowed'}")
+            _ml3 = getattr(getattr(st, 'maglev', None),
+                           'surface_attached', False)
+            if hasattr(st, 'maglev'):
+                st.maglev.surface_attached = True
+            _r, _f, _g, _l, _v = self.physics.strike_breakdown(
+                600000, 0.040, 0.12, braced=True)
+            if hasattr(st, 'maglev'):
+                st.maglev.surface_attached = _ml3
+            out.append(f"siege 600kN anch: {_g:.0f}g [{_v.split(' ')[0]}] "
+                       f"{'INTACT' if self.physics._last_strike['intact'] else 'BREACH'}")
+        elif k == "frame":
+            jl = getattr(st.frame, 'joint_locked', {})
+            locked = sum(1 for v in jl.values() if v)
+            out.append(f"joints locked: {locked}/{len(jl)}  "
+                       f"damper {st.frame.damper_viscosity:.0f} Pa.s")
+            out.append("reflex: struts <=85% to ground (90% anchored)")
+        elif k == "turbines":
+            out.append(f"throttle {st.throttle * 100:.0f}%  "
+                       f"afterburner {'ON' if st.afterburner else 'off'}")
+            out.append(f"thrust {st.max_thrust_n():.0f}N max")
+        elif k == "power":
+            soc = getattr(st, "battery_soc", getattr(st, "power_soc", 0))
+            out.append(f"SOC {soc * 100 if soc <= 1.5 else soc:.0f}%  "
+                       f"fuel {st.fuel_kg:.1f}kg")
+        elif k == "helmet":
+            out.append(f"vision {st.vision.mode_label}  "
+                       f"stealth {'ON' if st.stealth.active else 'off'}")
+            out.append(f"grapple {st.grapple.status}  "
+                       f"parachute {st.parachute.status}")
+        elif k == "neural":
+            out.append(f"auto-aim targets {len(st.auto_aim.targets)}  "
+                       f"lock {'YES' if st.auto_aim.lock_acquired else 'no'}")
+            out.append(f"squad {st.auto_aim.get_squad_status()['members']}")
+        elif k == "wings":
+            out.append(f"wings {'DEPLOYED' if st.wing_target > 0.5 else 'STOWED'}")
+        elif k == "plasma":
+            out.append(f"e-shield {st.eshield.status}")
+        elif k == "fuel_system":
+            out.append(f"fuel {st.fuel_kg:.1f}kg  env {st.env_name}")
+        elif k == "faraday":
+            out.append(f"EMP shield {'ACTIVE' if st.emp_shield_active else 'standby'}")
+        return out
+
+    def _draw_suit_card(self, mrect):
+        """Small overlay card in the model viewport: suit identity."""
+        scr = self.screen
+        p = self.parts[self.sel_part]
+        _dpanel(scr, mrect.x + 10, mrect.y + 10, 210, 58, 220)
+        scr.blit(self.font_sm.render("MJOLNIR Mk.VIII", True, UI_ACCENT),
+                 (mrect.x + 20, mrect.y + 16))
+        scr.blit(self.font_xs.render(
+            f"selected: {p.name.split('(')[0].strip()}", True, UI_TEXT),
+            (mrect.x + 20, mrect.y + 32))
+        scr.blit(self.font_xs.render(
+            f"{p.category}   L{p.layer_num}   {p.weight_kg:.2f}kg",
+            True, UI_DIM), (mrect.x + 20, mrect.y + 46))
+
+    # ---------- LAYERS tab ----------
+    def _draw_layer_list(self):
+        """Left column: wearable layer rows (ALL + L0..L5)."""
+        scr = self.screen
+        n = len(self._layer_order)
+        _dpanel(scr, 8, TOP_BAR_H + 8, LEFT_PANEL_W - 16,
+                66 + n * 22 + 46)
+        scr.blit(self.font_sm.render("LAYER STACK", True, UI_ACCENT),
+                 (20, TOP_BAR_H + 16))
+        scr.blit(self.font_xs.render("inside -> outside, donning order",
+                                     True, UI_DIM), (20, TOP_BAR_H + 30))
+        y = TOP_BAR_H + 50
+        for ln in self._layer_order:
+            rr = pygame.Rect(14, y - 4, LEFT_PANEL_W - 28, 21)
+            self._row_rects.append((rr, "layer", ln))
+            hov = rr.collidepoint(self.mouse)
+            sel = ln == self.sel_layer
+            if sel or hov:
+                pygame.draw.rect(scr, UI_PANEL_HI, rr, border_radius=3)
+            if ln is None:
+                chip, nm, sub = UI_DIM, "ALL", "full suit"
+            else:
+                meta = LAYER_META.get(ln, {})
+                chip = meta.get("col", UI_DIM)
+                nm = f"L{ln} {meta.get('name', '?')}"
+                t = meta.get("thick_mm")
+                sub = (f"{t:g}mm" if t else "structure")
+            pygame.draw.rect(scr, chip, (20, y + 1, 8, 10))
+            col = UI_SEL if sel else (UI_TEXT if hov else UI_DIM)
+            nm_s = nm
+            while nm_s and self.font_xs.size(nm_s)[0] > LEFT_PANEL_W - 110:
+                nm_s = nm_s[:-1]
+            scr.blit(self.font_xs.render(nm_s, True, col), (34, y))
+            scr.blit(self.font_xs.render(sub, True, UI_DIM),
+                     (LEFT_PANEL_W - 60, y))
+            y += 22
+        y += 8
+        for ln in self._wrap("click a layer to isolate it in the viewport "
+                             "and jump the dossier to it",
+                             LEFT_PANEL_W - 40)[:2]:
+            scr.blit(self.font_xs.render(ln, True, UI_DIM), (20, y))
+            y += 12
+
+    def _draw_layer_legend(self, mrect):
+        """Color legend strip at the bottom of the model viewport."""
+        scr = self.screen
+        items = [ln for ln in self._layer_order if ln is not None]
+        bw = 118
+        bx = mrect.x + 10
+        by = mrect.bottom - 24
+        for ln in items:
+            meta = LAYER_META.get(ln, {})
+            col = meta.get("col", UI_DIM)
+            nm = f"L{ln}"
+            sel = ln == self.sel_layer
+            pygame.draw.rect(scr, UI_PANEL_HI if sel else (52, 62, 76),
+                             (bx, by, bw - 8, 18), border_radius=3)
+            pygame.draw.rect(scr, col, (bx + 4, by + 5, 8, 8))
+            lbl = meta.get("name", "?").split(" ")[0]
+            scr.blit(self.font_xs.render(f"{nm} {lbl}", True,
+                                         UI_SEL if sel else UI_TEXT),
+                     (bx + 16, by + 4))
+            bx += bw
+            if bx > mrect.right - bw:
+                break
+
+    def _draw_layer_dossier(self, mrect):
+        """Right column: scrollable dossier of every layer (or focused one)."""
+        scr = self.screen
+        x = self.width - RIGHT_PANEL_W + 8
+        pr = pygame.Rect(x, TOP_BAR_H + 8, RIGHT_PANEL_W - 16,
+                         self._content_rect().h - 16)
+        _dpanel(scr, *pr, alpha=235)
+        self._scroll_zones["layer"] = pr
+        w = pr.w - 22
+        lines, self._layer_dossier_y = [], {}
+        for ln in [l for l in self._layer_order if l is not None]:
+            if self.sel_layer is not None and ln != self.sel_layer:
+                continue
+            self._layer_dossier_y[ln] = len(lines) * 14 + 36
+            meta = LAYER_META.get(ln, {})
+            t = meta.get("thick_mm")
+            lines.append((f"L{ln}  {meta.get('name', '?')}", "s"))
+            lines.append((f"{t:g}mm thick" if t else "structural layer",
+                          "d"))
+            lines.append((f"role: {meta.get('role', '')}", "t"))
+            for dl in self._wrap("why: " + meta.get("why", ""), w):
+                lines.append((dl, "d"))
+            for dl in self._wrap("fit: " + meta.get("pos", ""), w):
+                lines.append((dl, "d"))
+            if meta.get("protects"):
+                for dl in self._wrap("guards: " + meta["protects"], w):
+                    lines.append((dl, "g"))
+            if meta.get("strike"):
+                for dl in self._wrap("strike: " + meta["strike"], w):
+                    lines.append((dl, "w"))
+            for p in self._layer_groups.get(ln, []):
+                nm = f"  {p.name.split('(')[0].strip()}  {p.weight_kg:.2f}kg"
+                while nm and self.font_xs.size(nm)[0] > w:
+                    nm = nm[:-1]
+                lines.append((nm, "t"))
+                for dl in self._wrap("      " + (p.materials[0]
+                                                 if p.materials else ""), w):
+                    lines.append((dl, "d"))
+            lines.append(("", "d"))
+        if self.sel_layer is None:
+            # the strike load path: which layer does what during a hit
+            lines.append(("-- STRIKE LOAD PATH (blunt impact) " + "-" * 6,
+                          "h"))
+            lines.append(("L5 shell spreads the face -> L4 auxetic widens "
+                          "the cone -> L3 STF spikes rigid -> L0 frame "
+                          "struts it to ground", "w"))
+            # live siege rating through the real solver
+            _mlp = getattr(getattr(self.state, 'maglev', None),
+                           'surface_attached', False)
+            _rb2, _fb2, g_br, lv_br, vv_br = self.physics.strike_breakdown(
+                600000, 0.040, 0.12, braced=True)
+            if hasattr(self.state, 'maglev'):
+                self.state.maglev.surface_attached = True
+            _ra2, _fa2, g_an, lv_an, vv_an = self.physics.strike_breakdown(
+                600000, 0.040, 0.12, braced=True)
+            if hasattr(self.state, 'maglev'):
+                self.state.maglev.surface_attached = _mlp
+            lines.append((f"600 kN siege blow: braced {g_br:.0f}g "
+                          f"[{vv_br.split(' ')[0]}]  |  anchored {g_an:.0f}g "
+                          f"[{vv_an.split(' ')[0]}]", "g"))
+            lines.append(("L2 keeps the reflex powered; L1 reads the hit. "
+                          "Momentum is conserved: unanchored the suit is "
+                          "THROWN and survives; maglev-anchored it HOLDS "
+                          "-- see ARMOR tab for the full mechanism.", "d"))
+            lines.append(("", "d"))
+        line_h, top = 14, 30
+        content_h = top + len(lines) * line_h + 10
+        scr.set_clip(pr.inflate(-4, -4))
+        title = ("ALL LAYERS" if self.sel_layer is None
+                 else f"L{self.sel_layer} "
+                      f"{LAYER_META.get(self.sel_layer, {}).get('name', '')}")
+        scr.blit(self.font_sm.render("LAYER DOSSIER -- " + title,
+                                     True, UI_ACCENT), (pr.x + 12, pr.y + 8))
+        ly = pr.y + top + 8 - self.scroll["layer"]
+        for text, sty in lines:
+            if ly > pr.bottom - 6:
+                break
+            if ly + line_h >= pr.y + top:
+                col = {"h": UI_ACCENT, "t": UI_TEXT, "d": UI_DIM,
+                       "w": UI_WARN, "g": UI_GOOD, "s": UI_SEL}.get(
+                    sty, UI_TEXT)
+                scr.blit(self.font_xs.render(text, True, col), (pr.x + 12, ly))
+            ly += line_h
+        scr.set_clip(None)
+        self._scroll_draw("layer",
+                          pygame.Rect(pr.x, pr.y + top, pr.w, pr.h - top),
+                          content_h - top)
+
+    # ---------- ARMOR tab ----------
+    def _draw_armor_view(self, rect):
+        """ARMOR tab: ply stack + live impact ladder + ballistic dossier."""
+        scr = self.screen
+        # --- left: ply stack visualization (threat's-eye, outside->in) ---
+        lw = LEFT_PANEL_W - 16
+        _dpanel(scr, 8, TOP_BAR_H + 8, lw, rect.h - 16)
+        scr.blit(self.font_sm.render("PLY STACK", True, UI_ACCENT),
+                 (20, TOP_BAR_H + 16))
+        scr.blit(self.font_xs.render("threat enters at top -> weakened down-chain",
+                                     True, UI_DIM), (20, TOP_BAR_H + 30))
+        y = TOP_BAR_H + 50
+        px, pw_ = 20, lw - 24
+        scale = 16.0  # px per mm of nominal thickness
+        tvals = [0.05, DIMS["sig_ply_mm"], DIMS["strike_face_mm"],
+                 DIMS["sic_tile_mm"], 2.0, DIMS["crush_zone_mm"],
+                 DIMS["intermediate_thick_mm"], DIMS["middle_thick_mm"],
+                 DIMS["middle_thick_mm"], DIMS["spall_liner_mm"]]
+        for (name, thick, col, role, mech, pos), tv in zip(ARMOR_PLIES, tvals):
+            bh = max(13, int(tv * scale))
+            rr = pygame.Rect(px, y, pw_, bh)
+            self._row_rects.append((rr, "armor", name))
+            hov = rr.collidepoint(self.mouse)
+            pygame.draw.rect(scr, col, rr, border_radius=2)
+            if hov:
+                pygame.draw.rect(scr, UI_TEXT, rr, 1, border_radius=2)
+            scr.blit(self.font_xs.render(f"{name[:24]}", True, UI_PANEL),
+                     (px + 5, y + max(1, bh // 2 - 6)))
+            tag = f"{role} {thick}"
+            tw_ = self.font_xs.size(tag)[0]
+            scr.blit(self.font_xs.render(tag, True, UI_DIM),
+                     (px + pw_ - tw_ - 4, y + max(1, bh // 2 - 6)))
+            y += bh + 3
+            if y > rect.bottom - 200:
+                break
+
+        # --- live impact ladder: real propagation through the chain ---
+        y += 10
+        scr.blit(self.font_sm.render("IMPACT LADDER (live)", True, UI_ACCENT),
+                 (20, y)); y += 16
+        rows, felt, pct = self.physics.impact_breakdown(600000)
+        bar_x, bar_max = 92, pw_ - 112
+        for pname, absorbed in rows:
+            frac = min(1.0, absorbed / 600000.0)
+            scr.blit(self.font_xs.render(f"{pname[:10]:10s}", True, UI_DIM),
+                     (20, y + 2))
+            pygame.draw.rect(scr, (52, 62, 76), (bar_x, y + 3, bar_max, 8))
+            pygame.draw.rect(scr, UI_GOOD if frac > 0.01 else UI_DIM,
+                             (bar_x, y + 3, max(2, int(bar_max * frac)), 8))
+            scr.blit(self.font_xs.render(f"{absorbed/1000:.0f}k", True,
+                                         UI_TEXT),
+                     (bar_x + bar_max + 4, y + 2))
+            y += 13
+        verdict = "DEFEATED" if felt < 50000 else "OVERMATCH"
+        vcol = UI_GOOD if felt < 50000 else UI_WARN
+        scr.blit(self.font_xs.render(
+            f".50 BMG -> felt {felt/1000:.0f}k [{verdict}]",
+            True, vcol), (20, y + 3))
+        y += 20
+        # quick threat table (live model, damage-aware)
+        for tname, tpsi in (("7.62 NATO", 250000), ("20mm frag", 1200000)):
+            _r, tf, tp = self.physics.impact_breakdown(tpsi)
+            tv2 = "DEFEATED" if tf < 50000 else "OVERMATCH"
+            c2 = UI_GOOD if tf < 50000 else UI_WARN
+            scr.blit(self.font_xs.render(
+                f"{tname} -> felt {tf/1000:.0f}k [{tv2}]",
+                True, c2), (20, y)); y += 13
+        # blunt strike: the Brute warhammer (momentum + cone spread),
+        # unbraced vs Spider-Sense auto-brace
+        _su, _fu, g_u, lv_u, vv_u = self.physics.strike_breakdown(
+            DIMS["hammer_force_n"], DIMS["hammer_face_area_m2"],
+            DIMS["hammer_duration_s"], braced=False)
+        _sb, _fb, g_b, lv_b, vv_b = self.physics.strike_breakdown(
+            DIMS["hammer_force_n"], DIMS["hammer_face_area_m2"],
+            DIMS["hammer_duration_s"], braced=True)
+        cu = (UI_GOOD if g_u < 80 else UI_WARN if g_u < 150
+              else (255, 90, 90))
+        cb = (UI_GOOD if g_b < 20 else UI_WARN if g_b < 80
+              else (255, 90, 90))
+        scr.blit(self.font_xs.render(
+            f"hammer 120kN -> {g_u:.0f}g {lv_u:.0f}m/s [{vv_u.split(' ')[0]}]",
+            True, cu), (20, y)); y += 13
+        scr.blit(self.font_xs.render(
+            f"  braced -> {g_b:.0f}g {lv_b:.0f}m/s [{vv_b.split(' ')[0]}]",
+            True, cb), (20, y)); y += 13
+        # siege blow (5x): braced+anchored rating
+        _ml2 = getattr(getattr(self.state, 'maglev', None),
+                       'surface_attached', False)
+        if hasattr(self.state, 'maglev'):
+            self.state.maglev.surface_attached = True
+        _sg, _fg, g_g, lv_g, vv_g = self.physics.strike_breakdown(
+            600000, 0.040, 0.12, braced=True)
+        if hasattr(self.state, 'maglev'):
+            self.state.maglev.surface_attached = _ml2
+        cg = UI_GOOD if g_g < 35 else UI_WARN if g_g < 80 else (255, 90, 90)
+        scr.blit(self.font_xs.render(
+            f"siege 600kN anch -> {g_g:.0f}g {lv_g:.0f}m/s "
+            f"[{vv_g.split(' ')[0]}]", True, cg), (20, y)); y += 13
+        y += 8
+        scr.blit(self.font_xs.render(
+            f"shell {DIMS['outer_thick_mm']}mm  stack {DIMS['total_thick_mm']}mm"
+            f"  NIJ {DIMS['outer_nij_level']}+", True, UI_SEL), (20, y))
+        scr.blit(self.font_xs.render(
+            f"armor {DIMS['weight_armor_kg']}kg + auxetic "
+            f"{DIMS['weight_auxetic_kg']}kg", True, UI_DIM), (20, y + 13))
+
+        # --- right: scrollable dossier ---
+        x = LEFT_PANEL_W + 8
+        pr = pygame.Rect(x, TOP_BAR_H + 8, self.width - LEFT_PANEL_W - 16,
+                         rect.h - 16)
+        _dpanel(scr, *pr, alpha=235)
+        self._scroll_zones["armor"] = pr
+        w = pr.w - 40
+        lines = [("BALLISTIC DOSSIER -- accumulative chain (threat order)",
+                  "h"),
+                 ("threats enter at #1 and exit weakened; each ply hands the",
+                  "d"),
+                 ("survivor to the next mechanism DOWN-CHAIN:", "d"),
+                 ("  SHIELD -> BLUNT -> ERODE -> CATCH -> CRUSH ->", "w"),
+                 ("  DISTRIBUTE -> STIFFEN -> BACK -> SPALL", "w"),
+                 ("thinness is kept by ORDERING, not bulk: every ply is", "d"),
+                 ("sub-mm to 2mm; protection emerges from the sequence.", "d"),
+                 ("", "d")]
+        for i, (name, thick, col, role, mech, pos) in enumerate(ARMOR_PLIES):
+            lines.append((f"PLY {i + 1} [{role}]  {name}  ({thick})", "s"))
+            for dl in self._wrap("  " + mech, w):
+                lines.append((dl, "d"))
+            for dl in self._wrap("  sits: " + pos, w):
+                lines.append((dl, "g"))
+            lines.append(("", "d"))
+        lines.append(("-- SIGNATURE CONTROL (evasive detection) " + "-" * 8,
+                      "h"))
+        st2 = self.state.stealth
+        for ln2 in (f"adaptive camo: {st2.status_str}",
+                    f"IR signature: {st2.ir_signature:.2f}x of visible "
+                    f"(Peltier-suppressed)",
+                    f"radar cross-section: {st2.radar_cross_section:.3f} "
+                    f"(RAM ply + ferrite)",
+                    f"visual match: {st2.visual_match * 100:.0f}% "
+                    f"(electrochromic tiles)",
+                    "channels covered: radar / IR / optical / EMP (Faraday) "
+                    "-- the suit hides BEFORE the shell is tested"):
+            for dl in self._wrap("- " + ln2, w):
+                lines.append((dl, "g"))
+        lines.append(("", "d"))
+
+        # --- BLUNT-STRIKE DEFENSE: how a warhammer is survived ---------
+        s = self.state
+        _rows_h, _felt_h, _g_h, _lv_h, _vv_h = self.physics.strike_breakdown(
+            DIMS["hammer_force_n"], DIMS["hammer_face_area_m2"],
+            DIMS["hammer_duration_s"], braced=True)
+        ls = self.physics._last_strike
+        locked_n = sum(1 for v in getattr(
+            getattr(s, 'frame', None), 'joint_locked', {}).values() if v)
+        n_joints = max(len(getattr(
+            getattr(s, 'frame', None), 'joint_locked', {k: 0 for k in
+                                                        range(20)})), 1)
+        dodge = bool(getattr(getattr(s, 'auto_aim', None),
+                             'dodge_recommended', False)
+                     or getattr(getattr(s, 'defense', None), 'active', False))
+        stf_on = bool(getattr(getattr(s, 'muscle', None),
+                              'stf_stiffened', False))
+        anch = bool(getattr(getattr(s, 'maglev', None),
+                            'surface_attached', False))
+        lines.append(("-- BLUNT-STRIKE DEFENSE -- HOW IT WORKS " + "-" * 4,
+                      "h"))
+        lines.append(("THE PROBLEM: a warhammer is momentum, not pressure. "
+                      "J = F.t is conserved --", "w"))
+        lines.append(("armor cannot delete it, only redirect where it goes.",
+                      "w"))
+        lines.append(("", "d"))
+        _reflex = [
+            ("1. SEE -- Spider-Sense / auto-aim predicts the swing "
+             "0.2-0.5 s out and fires the brace reflex before contact",
+             dodge),
+            ("2. LOCK -- magneto-rheological dampers slam every frame "
+             "joint shut; the suit stops being a body and becomes a strut",
+             locked_n > 0),
+            ("3. RIGID -- the STF muscle garment shear-thickens rigid in "
+             "<20 ms, knitting the strut tight",
+             stf_on),
+            ("4. SHIELD -- the forearm tactical shield is raised into the "
+             "line of impact: a second strut branch for the load",
+             bool(ls.get("shield_up"))),
+            ("5. GLANCE -- the stance turns ~30 deg so the face meets the "
+             "blow oblique: only 0.85x of the force couples normally",
+             True),
+            ("6. COUNTER -- gimbaled clutch pods vector against the blow "
+             "for the whole contact window; the eshield discharges a "
+             "bounded ~2.5 kN slice into it",
+             ls.get("counter_n", 0.0) > 0),
+            ("7. ROUTE -- the locked frame struts up to 85% of the "
+             "impulse into the ground (90% maglev-anchored); only the "
+             "remainder reaches the pilot",
+             True),
+        ]
+        for txt, on in _reflex:
+            tag = "LIVE" if on else "idle"
+            for dl in self._wrap(f"[{tag:4s}] {txt}", w):
+                lines.append((dl, "g" if on else "d"))
+        lines.append(("", "d"))
+        lines.append(("MEANWHILE THE STACK DOES ITS PART -- the load cone:",
+                      "s"))
+        lines.append((f"  hammer face {DIMS['hammer_face_area_m2']*1e4:.0f}"
+                      f" cm2 widens to {ls.get('spread_m2', 0)*1e4:,.0f} "
+                      f"cm2 of loaded area by the body interface -- every "
+                      f"ply spreads the force before handing it down:",
+                      "d"))
+        _cone_deg = {k: math.degrees(v)
+                     for k, v in SuitPhysics.BLUNT_CONE_RAD.items()}
+        for pname, lp in _rows_h:
+            cd = _cone_deg.get(pname, 0.0)
+            lines.append((f"    {pname:12s} cone {cd:4.1f} deg   "
+                          f"local {lp:,.0f} PSI", "d"))
+        lines.append((f"  -> felt at body {_felt_h:,.0f} PSI   "
+                      f"{_g_h:.0f}g   launch {_lv_h:.1f} m/s   [{_vv_h}]",
+                      "g"))
+        lines.append(("", "d"))
+        # live siege rating through the real solver, unanchored + anchored
+        _r1, _f1, g_su, lv_su, vv_su = self.physics.strike_breakdown(
+            600000, 0.040, 0.12, braced=True)
+        if hasattr(s, 'maglev'):
+            s.maglev.surface_attached = True
+        _r2, _f2, g_sa, lv_sa, vv_sa = self.physics.strike_breakdown(
+            600000, 0.040, 0.12, braced=True)
+        if hasattr(s, 'maglev'):
+            s.maglev.surface_attached = anch
+        lines.append(("HONEST PHYSICS: an unanchored suit still rides the "
+                      "leftover impulse --", "w"))
+        lines.append((f"600 kN siege: braced ~{g_su:.0f}g "
+                      f"[{vv_su.split(' ')[0]}]; anchored to a deck "
+                      f"[{vv_sa.split(' ')[0]}] ~{g_sa:.0f}g.", "w"))
+        lines.append(("", "d"))
+        lines.append(("-- SUPPORTING PROTECTION " + "-" * 20, "h"))
+        for name, desc in ARMOR_SUPPORT:
+            lines.append((name, "s"))
+            for dl in self._wrap("  " + desc, w):
+                lines.append((dl, "d"))
+        lines.append(("", "d"))
+        lines.append(("-- CERTIFIED RATINGS " + "-" * 22, "h"))
+        for ln2 in (f"ballistic: NIJ Level {DIMS['outer_nij_level']}+ "
+                    f"(armor-piercing rifle)",
+                    f"chain defeat: ~{DIMS['outer_max_psi']:,} PSI   "
+                    f"STF: {DIMS['stf_max_psi']:,} PSI",
+                    f"ply capacities: strike {DIMS['strike_stop_psi']//1000}k + "
+                    f"SiC {DIMS['sic_stop_psi']//1000}k + UHMWPE "
+                    f"{DIMS['outer_stop_psi']//1000}k + crush "
+                    f"{DIMS['crush_stop_psi']//1000}k + auxetic "
+                    f"{DIMS['inter_stop_psi']//1000}k + STF "
+                    f"{DIMS['middle_stop_psi']//1000}k + spall "
+                    f"{DIMS['spall_stop_psi']//1000}k",
+                    f"heat soak: {DIMS['outer_heat_tol_c']:,} C   "
+                    f"laser: {DIMS['outer_laser_tol_kw']} kW/cm2",
+                    f"auxetic: Poisson {DIMS['auxetic_poisson']}  "
+                    f"{DIMS['auxetic_energy_abs_pct']}% energy absorbed",
+                    f"blunt strike: {DIMS['hammer_force_n']/1000:.0f} kN "
+                    f"warhammer-class ({DIMS['hammer_swing_mps']*3.6:.0f} "
+                    f"km/h over {DIMS['hammer_face_area_m2']*1e4:.0f} cm2) "
+                    "-- Spider-Sense reflex: joints slam, STF rigid, "
+                    "forearm shield + 30deg glancing stance, pods + "
+                    "eshield counter; frame struts impulse to ground "
+                    "-> NEUTRALIZED (600kN siege: HOLDS anchored)",
+                    f"visor: {DIMS['visor_thickness_mm']}mm ALON -- "
+                    f"15,000 lbs force"):
+            for dl in self._wrap("- " + ln2, w):
+                lines.append((dl, "g"))
+        line_h, top = 14, 8
+        content_h = top + len(lines) * line_h + 10
+        scr.set_clip(pr.inflate(-4, -4))
+        ly = pr.y + top - self.scroll["armor"]
+        for text, sty in lines:
+            if ly > pr.bottom - 6:
+                break
+            if ly + line_h >= pr.y + 4:
+                c = {"h": UI_ACCENT, "t": UI_TEXT, "d": UI_DIM,
+                     "w": UI_WARN, "g": UI_GOOD, "s": UI_SEL}.get(sty, UI_TEXT)
+                scr.blit(self.font_xs.render(text, True, c), (pr.x + 14, ly))
+            ly += line_h
+        scr.set_clip(None)
+        self._scroll_draw("armor",
+                          pygame.Rect(pr.x, pr.y + 4, pr.w, pr.h - 8),
+                          content_h - 4)
+
+    # ---------- BLUEPRINT / OVERVIEW tabs ----------
+    def _draw_blueprint_view(self, rect):
+        """Engineering-sheet blueprint: fixed title block + layer stackup
+        (left), scrollable full-detail assembly dossier (right)."""
+        scr = self.screen
+        fs, fx = self.font_sm, self.font_xs
+
+        # ================= left: title block + layer stackup =================
+        lw = min(340, int(rect.w * 0.30))
+        lp = pygame.Rect(rect.x + 8, rect.y + 10, lw - 12, rect.h - 20)
+        _dpanel(scr, *lp, alpha=240)
+        lx, ly = lp.x + 10, lp.y + 10
+
+        scr.blit(fs.render("DRAWING: MK8-ASM-001  REV F", True, UI_ACCENT),
+                 (lx, ly)); ly += 16
+        scr.blit(fx.render("MJOLNIR Mk.VIII ASSAULT ARMOUR", True, UI_TEXT),
+                 (lx, ly)); ly += 13
+        scr.blit(fx.render("units mm/kg/Nm  |  scale 1:1  |  sheet 1/1",
+                           True, UI_DIM), (lx, ly)); ly += 13
+        total_wt = sum(p.weight_kg for p in self.parts)
+        total_tm = sum(PART_DB.get(p.key, {}).get(
+            "build_details", {}).get("time_min", 0) for p in self.parts)
+        scr.blit(fx.render(
+            f"mass {total_wt:.1f} kg ({total_wt * 2.205:.0f} lb)  |  "
+            f"build {total_tm}m ({total_tm // 60}h{total_tm % 60:02d}m)",
+            True, UI_SEL), (lx, ly)); ly += 13
+        scr.blit(fx.render(
+            f"pilot env 6'4\"-6'4.5\" ({DIMS['ref_height_m'] * 1000:.0f}mm ref)",
+            True, UI_DIM), (lx, ly)); ly += 13
+        scr.blit(fx.render("tol: nodes +/-0.01mm | panels snap/mag-clamp",
+                           True, UI_DIM), (lx, ly)); ly += 16
+        pygame.draw.line(scr, UI_PANEL_HI, (lx, ly), (lp.right - 10, ly), 1)
+        ly += 8
+
+        # --- ring cross-section (torso level) ---
+        scr.blit(fx.render("TORSO CROSS-SECTION (inside -> outside)",
+                           True, UI_ACCENT), (lx, ly)); ly += 14
+        cx0, cy0 = lx + 58, ly + 52
+        rads = [8, 15, 22, 30, 38, 46]
+        for i in range(5, -1, -1):
+            col = LAYER_META[i]["col"]
+            pygame.draw.circle(scr, col, (cx0, cy0), rads[i])
+            pygame.draw.circle(scr, UI_DIM, (cx0, cy0), rads[i], 1)
+        # leader lines + labels stacked right of the rings
+        llx = cx0 + 50
+        for i in range(6):
+            m = LAYER_META[i]
+            ty = ly + 6 + i * 15
+            pygame.draw.line(scr, UI_DIM, (cx0 + rads[i] - 2, cy0 - rads[i] + 4),
+                             (llx - 4, ty + 5), 1)
+            t = m["thick_mm"]
+            th = f"{t:.1f}mm" if isinstance(t, (int, float)) else "struct"
+            lab = f"L{i} {m['name'].split('+')[0].strip()} {th}"
+            while fx.size(lab)[0] > lp.right - llx - 8:
+                lab = lab[:-1]
+            scr.blit(fx.render(lab, True, m["col"]), (llx, ty))
+        ly = max(cy0 + rads[5] + 10, ly + 6 + 6 * 15 + 4)
+
+        # --- layer stackup bars ---
+        scr.blit(fx.render("LAYER STACKUP (donning order)", True, UI_ACCENT),
+                 (lx, ly)); ly += 14
+        layers = {}
+        for p in self.parts:
+            layers.setdefault(getattr(p, "layer_num", p.order), []).append(p)
+        bar_w = lp.w - 30
+        for ln in sorted(layers):
+            m = LAYER_META.get(ln, {})
+            col = m.get("col", UI_DIM)
+            pygame.draw.rect(scr, col, (lx, ly, bar_w, 15))
+            pygame.draw.rect(scr, UI_DIM, (lx, ly, bar_w, 15), 1)
+            t = m.get("thick_mm")
+            th = f"{t:.1f}mm" if isinstance(t, (int, float)) else "--"
+            nm_ = m.get("name", f"L{ln}")
+            row = f"L{ln} {nm_}  {th}  x{len(layers[ln])}"
+            while fx.size(row)[0] > bar_w - 8:
+                row = row[:-1]
+            scr.blit(fx.render(row, True, (10, 12, 14)), (lx + 4, ly + 2))
+            ly += 17
+        ly += 6
+        scr.blit(fx.render("scroll right panel for full build sheet",
+                           True, UI_DIM), (lx, ly))
+
+        # ================= right: scrollable engineering sheet =================
+        pw_r = pygame.Rect(rect.x + lw + 4, rect.y + 10,
+                           rect.w - lw - 14, rect.h - 20)
+        _dpanel(scr, *pw_r, alpha=235)
+        self._scroll_zones["bp"] = pw_r
+
+        def _sec(lines, txt):
+            lines.append((f"=== {txt} ===", UI_ACCENT))
+            lines.append(("", UI_DIM))
+
+        def _kv(lines, tag, txt, indent=6, col=UI_TEXT):
+            """tag: value row with hanging-indent wrap, measured in px."""
+            head = f"{tag:<9} "
+            first_w = pw_r.w - 18 - fx.size(" " * indent + head)[0]
+            cont = " " * (indent + 10)
+            cont_w = pw_r.w - 18 - fx.size(cont)[0]
+            words, segs, cur, w_lim = txt.split(), [], "", first_w
+            for w_ in words:
+                trial = f"{cur} {w_}".strip()
+                if cur and fx.size(trial)[0] > w_lim:
+                    segs.append(cur)
+                    cur, w_lim = w_, cont_w
+                else:
+                    cur = trial
+            if cur:
+                segs.append(cur)
+            if not segs:
+                return
+            lines.append((" " * indent + head + segs[0], col))
+            for s in segs[1:]:
+                lines.append((cont + s, col))
+
+        def _lines_wrapped(lines, txt, indent=6, col=UI_TEXT):
+            for s in self._wrap(txt, pw_r.w - indent - 24, fx):
+                lines.append((" " * indent + s, col))
+
+        diff_col = {"Easy": UI_GOOD, "Medium": UI_WARN,
+                    "Hard": (255, 110, 110), "Expert": (255, 90, 90)}
+
+        # ---- build the virtual sheet ----
+        sheet = []
+        _sec(sheet, "SECTION A -- ASSEMBLY SEQUENCE (donning order, full detail)")
+        for i, part in enumerate(sorted(self.parts, key=lambda p: p.order)):
+            db = PART_DB.get(part.key, {})
+            bd = db.get("build_details", {}) or {}
+            ln = getattr(part, "layer_num", part.order)
+            diff = bd.get("difficulty", "--")
+            dc = diff_col.get(diff, UI_TEXT)
+            t_min = bd.get("time_min", 0)
+            hdr = (f"-- STEP {i + 1:02d}/{len(self.parts)}  "
+                   f"{part.name.split('(')[0].strip().upper()}")
+            sheet.append((hdr, UI_SEL))
+            sheet.append((f"      L{ln} | {part.weight_kg:.2f} kg | "
+                          f"{t_min}min | {diff}", dc))
+            dims = db.get("dimensions")
+            if dims:
+                _kv(sheet, "DIMS", str(dims))
+            mats = db.get("materials") or []
+            if mats:
+                _kv(sheet, "MATERIAL", " ; ".join(str(m_) for m_ in mats))
+            subs = db.get("sub_components") or []
+            for sc_ in subs:
+                nm_ = sc_.get("name", "?")
+                cnt = sc_.get("count", "")
+                det = sc_.get("detail", "")
+                _kv(sheet, "SUBCOMP",
+                    f"{nm_} x{cnt} -- {det}")
+            conns = db.get("connectors") or []
+            if conns:
+                _kv(sheet, "CONNECT", " ; ".join(str(c_) for c_ in conns))
+            tools = bd.get("tools") or []
+            if tools:
+                _kv(sheet, "TOOLS", " ; ".join(str(t_) for t_ in tools))
+            if bd.get("torque"):
+                _kv(sheet, "TORQUE", str(bd["torque"]))
+            if bd.get("notes"):
+                _kv(sheet, "NOTES", str(bd["notes"]))
+            bp = db.get("blueprint")
+            if bp:
+                _kv(sheet, "BLUEPRNT", str(bp), col=UI_DIM)
+            perf = db.get("performance") or []
+            if perf:
+                _kv(sheet, "PERF", " ; ".join(str(p_) for p_ in perf),
+                    col=UI_DIM)
+            sheet.append(("", UI_DIM))
+
+        _sec(sheet, "SECTION B -- ARMOR PLY SCHEDULE (threat order, out->in)")
+        for j, ply in enumerate(ARMOR_PLIES):
+            pnm, pth, pcol, prole = ply[0], ply[1], ply[2], ply[3]
+            sheet.append((f"  ply {j + 1:02d}  {prole:<10} {pth:<9} {pnm}",
+                          pcol))
+            if len(ply) > 4 and ply[4]:
+                _lines_wrapped(sheet, str(ply[4]), indent=10, col=UI_DIM)
+            if len(ply) > 5 and ply[5]:
+                _lines_wrapped(sheet, f"sits: {ply[5]}", indent=10,
+                               col=UI_WARN)
+        sheet.append(("", UI_DIM))
+
+        _sec(sheet, "SECTION C -- SYSTEM / WIRING / PLUMBING ROUTING")
+        route_rows = [
+            ("48V POWER", "L2 bus: fusion pack -> pod ring harness -> frame "
+                          "rails -> helmet/visor rail; EM-shielded under "
+                          "Faraday ply"),
+            ("DATA BUS", "spine 1kHz: BCI -> RTOS -> load-cell net (64) -> "
+                         "actuators (14) -> pod controllers; redundant "
+                         "shadow strand"),
+            ("STF LINES", "L3 garment: capillary feed from reservoir, "
+                          "zone-valved per limb; spike command on the "
+                          "defense bus"),
+            ("FUEL/PROP", "conformal bladder -> calf/thigh feed lines -> pod "
+                          "manifold; water reserve shares the spine route"),
+            ("THERMAL", "PCM loop L1 -> micro-capillary skin -> exchangers "
+                        "at pod ring + helmet; exhaust through dorsal vents"),
+            ("O2 LOOP", "helmet demand reg -> scrubber canister -> "
+                        "electrolysis recovery -> rebreather loop"),
+        ]
+        for tag, txt in route_rows:
+            _kv(sheet, tag, txt)
+        sheet.append(("", UI_DIM))
+
+        _sec(sheet, "SECTION D -- QA / FIT / TOLERANCE CHECKS")
+        qa_rows = [
+            "1. Node torque: all 64 Ti nodes at 8 Nm, sequence corners-first",
+            "2. Magnetic bearings: runout <= 0.01mm per node (gauge each)",
+            "3. Load cells: 1kHz self-test, all 64 reporting before donning",
+            "4. Strap tension: 2000N +/- 50N per Spectra strap (24x)",
+            "5. Panel clamps: audible click on all 12 magnetic clamps; "
+            "self-heal seam probe 5mm",
+            "6. Seal: pressure-decay test <2% over 60s (vacuum + dive "
+            "ratings)",
+            "7. STF: spike command latency <20ms at each zone valve",
+            "8. Pod spin-up: all RMF pods to idle RPM, no vibration >"
+            " spec at gimbal null",
+            "9. Ply schedule: confirm ply order vs SECTION B; spall liner "
+            "innermost",
+            "10. Weigh-in: suit mass within +/-2% of 25.0 kg spec",
+        ]
+        for q in qa_rows:
+            _lines_wrapped(sheet, q, indent=4)
+        sheet.append(("", UI_DIM))
+        sheet.append(("=== END OF SHEET -- MK8-ASM-001 REV F ===", UI_ACCENT))
+
+        line_h = 14
+        content_h = 50 + len(sheet) * line_h + 20
+        old_clip = scr.get_clip()
+        scr.set_clip(pw_r.inflate(-4, -4))
+        scr.blit(fs.render("ASSEMBLY BUILD SHEET", True, UI_ACCENT),
+                 (pw_r.x + 8, pw_r.y + 8))
+        scr.blit(fx.render("full PART_DB detail -- wheel/arrows scroll",
+                           True, UI_DIM), (pw_r.x + 8, pw_r.y + 24))
+        pygame.draw.line(scr, UI_PANEL_HI, (pw_r.x + 8, pw_r.y + 40),
+                         (pw_r.x + pw_r.w - 8, pw_r.y + 40), 1)
+        ly2 = pw_r.y + 46 - self.scroll["bp"]
+        for txt, col in sheet:
+            if ly2 > pw_r.bottom - 8:
+                break
+            if ly2 + line_h >= pw_r.y + 42:
+                scr.blit(fx.render(txt, True, col), (pw_r.x + 8, ly2))
+            ly2 += line_h
+        scr.set_clip(old_clip)
+        self._scroll_draw("bp", pygame.Rect(pw_r.x, pw_r.y + 42, pw_r.w,
+                                            pw_r.h - 42), content_h - 46)
+
+    def _draw_overview_view(self, rect):
+        """Engineering spec sheet: fixed suit card (left) + scrollable
+        full-specification dossier (right) built from DIMS/PART_DB/state."""
+        scr = self.screen
+        fs, fx = self.font_sm, self.font_xs
+        st = self.state
+
+        # ================= left: suit card =================
+        lw = min(340, int(rect.w * 0.30))
+        lp = pygame.Rect(rect.x + 8, rect.y + 10, lw - 12, rect.h - 20)
+        _dpanel(scr, *lp, alpha=240)
+        lx, ly = lp.x + 10, lp.y + 10
+
+        scr.blit(fs.render("MJOLNIR Mk.VIII", True, UI_ACCENT), (lx, ly))
+        ly += 16
+        scr.blit(fx.render("ASSAULT ARMOUR SYSTEM", True, UI_SEL), (lx, ly))
+        ly += 14
+        scr.blit(fx.render("powered exoskeleton | all-environment | "
+                           "single-pilot", True, UI_DIM), (lx, ly))
+        ly += 16
+
+        total_wt = sum(p.weight_kg for p in self.parts)
+        n_meshes = sum(len(p.meshes) for p in self.parts)
+        n_verts = sum(len(m.verts) for p in self.parts for m in p.meshes)
+        n_subs = sum(len(PART_DB.get(p.key, {}).get("sub_components", []))
+                     for p in self.parts)
+        for lab, val in (("pilot env", "6'4\"-6'4.5\" opt | "
+                          f"{DIMS['pilot_min_height_m']:.2f}-"
+                          f"{DIMS['pilot_max_height_m']:.2f}m full"),
+                         ("suit mass", f"{total_wt:.1f} kg "
+                          f"({total_wt * 2.205:.0f} lb)"),
+                         ("parts", f"{len(self.parts)} major | "
+                          f"{n_subs} sub-components"),
+                         ("meshes", f"{n_meshes} / {n_verts} verts"),
+                         ("armor", f"{DIMS['outer_thick_mm']}mm shell | "
+                          f"NIJ {DIMS['outer_nij_level']}+"),
+                         ("power", f"{DIMS['fusion_power_kw']:.0f} kW "
+                          f"fusion | {DIMS['battery_wh']} Wh"),
+                         ("thrust", f"{DIMS['turbine_count']}x RMF pods | "
+                          f"{DIMS['perf_max_speed_mph']} mph")):
+            scr.blit(fx.render(f"{lab:<10} {val}", True, UI_TEXT), (lx, ly))
+            ly += 13
+        ly += 4
+        pygame.draw.line(scr, UI_PANEL_HI, (lx, ly), (lp.right - 10, ly), 1)
+        ly += 6
+
+        # live vitals strip
+        scr.blit(fx.render("LIVE", True, UI_ACCENT), (lx, ly)); ly += 13
+        for lab, val, col in (
+            ("env", st.env_name, UI_DIM),
+            ("throttle", f"{st.throttle * 100:.0f}%  {st.flight_mode}",
+             UI_TEXT),
+            ("battery", f"{st.power.soc * 100:.0f}%",
+             UI_GOOD if st.power.soc > 0.3 else UI_WARN),
+            ("g-load", f"{st.g_load:.2f}",
+             UI_WARN if abs(st.g_load - 1) > 1 else UI_TEXT),
+            ("seal", f"{st.life_support.seal_integrity * 100:.0f}%", UI_TEXT),
+        ):
+            scr.blit(fx.render(f"{lab:<10} {val}", True, col), (lx, ly))
+            ly += 13
+        ly += 4
+        pygame.draw.line(scr, UI_PANEL_HI, (lx, ly), (lp.right - 10, ly), 1)
+        ly += 6
+
+        # top weight bars
+        scr.blit(fx.render("MASS TOP-6", True, UI_ACCENT), (lx, ly)); ly += 13
+        top = sorted(self.parts, key=lambda p: -p.weight_kg)[:6]
+        for p in top:
+            pct = p.weight_kg / total_wt if total_wt else 0
+            bw = int((lp.w - 120) * pct / 0.30)
+            pygame.draw.rect(scr, (35, 42, 52), (lx + 74, ly + 2,
+                                                lp.w - 94, 8))
+            pygame.draw.rect(scr, p.color, (lx + 74, ly + 2,
+                                            min(bw, lp.w - 94), 8))
+            nm_ = p.name.split("(")[0].strip()[:11]
+            scr.blit(fx.render(f"{nm_:<11}", True, UI_DIM), (lx, ly))
+            scr.blit(fx.render(f"{p.weight_kg:.1f}", True, UI_TEXT),
+                     (lp.right - 18 - fx.size(f"{p.weight_kg:.1f}")[0], ly))
+            ly += 13
+        ly += 4
+        scr.blit(fx.render("scroll right panel for the full spec sheet",
+                           True, UI_DIM), (lx, ly))
+
+        # ================= right: scrollable spec sheet =================
+        pw_r = pygame.Rect(rect.x + lw + 4, rect.y + 10,
+                           rect.w - lw - 14, rect.h - 20)
+        _dpanel(scr, *pw_r, alpha=235)
+        self._scroll_zones["ov"] = pw_r
+
+        sheet = []
+
+        def _sec(txt):
+            sheet.append((f"=== {txt} ===", UI_ACCENT))
+            sheet.append(("", UI_DIM))
+
+        def _row(a, b="", col=UI_TEXT, acol=UI_SEL):
+            sheet.append((f"  {a:<26} {b}", col if not b else acol))
+
+        def _wrapln(txt, indent=4, col=UI_TEXT):
+            for s in self._wrap(txt, pw_r.w - indent - 30, fx):
+                sheet.append((" " * indent + s, col))
+
+        # ---- SECTION 1: identity & fit ----
+        _sec("SEC 01 -- IDENTITY & FIT")
+        cfg = getattr(self, "cfg", None) or {}
+        ph = cfg.get("pilot_height", DIMS["ref_height_m"])
+        pwkg = cfg.get("pilot_weight", DIMS["ref_weight_kg"])
+        all_y = [v[1] for p in self.parts for m in p.meshes for v in m.verts]
+        mesh_h = (max(all_y) - min(all_y)) if all_y else ph
+        fit_rows = [
+            ("designation", "MJOLNIR Mk.VIII ASSAULT ARMOUR"),
+            ("architecture", "6-layer body film over telescoping CFRP "
+                             "endoskeleton; all systems hang off Ti nodes"),
+            ("pilot ref", f"{DIMS['ref_height_m']:.4f} m / "
+                          f"{DIMS['ref_weight_kg']:.1f} kg"),
+            ("pilot optimal", f"{DIMS['pilot_opt_min_m']}-"
+                              f"{DIMS['pilot_opt_max_m']} m"),
+            ("pilot envelope", f"{DIMS['pilot_min_height_m']}-"
+                               f"{DIMS['pilot_max_height_m']} m | "
+                               f"{DIMS['pilot_min_weight_kg']}-"
+                               f"{DIMS['pilot_max_weight_kg']} kg"),
+            ("current build", f"{ph:.3f} m pilot | suit height "
+                              f"{mesh_h:.3f} m | {pwkg:.0f} kg"),
+            ("suit mass", f"{total_wt:.1f} kg ({total_wt * 2.205:.0f} lb) "
+                          f"dry | +{DIMS['fuel_capacity_l']:.0f} L "
+                          f"reaction mass"),
+            ("armor stack", f"{DIMS['outer_thick_mm']} mm outer shell | "
+                            "9-ply accumulative chain (ARMOR tab)"),
+            ("donning", "frame first, films outward; mag-clamp panels last"),
+        ]
+        for a, b in fit_rows:
+            _row(a, b)
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 2: performance ----
+        _sec("SEC 02 -- PERFORMANCE")
+        perf_rows = [
+            ("max speed", f"{DIMS['perf_max_speed_mph']} mph"),
+            ("climb", f"{DIMS['perf_climb_ft_min']:,} ft/min"),
+            ("service ceiling", f"{DIMS['perf_ceiling_ft']:,} ft"),
+            ("hover endurance", f"{DIMS['perf_hover_hours']} h"),
+            ("run speed", f"{DIMS['perf_run_mph']} mph"),
+            ("jump vertical", f"{DIMS['perf_jump_vertical_ft']} ft "
+                              "(AI-assist)"),
+            ("safe fall", f"{DIMS['perf_safe_fall_ft']:,} ft"),
+            ("punch force", f"{DIMS['perf_punch_lbs']:,} lbs"),
+            ("lift overhead", f"{DIMS['perf_lift_overhead_lbs']:,} lbs"),
+            ("deadlift", f"{DIMS['perf_deadlift_lbs']:,} lbs"),
+            ("push/pull", f"{DIMS['perf_push_pull_lbs']:,} lbs"),
+            ("muscle boost", f"{DIMS['muscle_boost_x']}x human"),
+            ("aim range", f"{DIMS['perf_aim_range_miles']} mi | "
+                          f"{DIMS['perf_aim_accuracy_pct']}% first-round"),
+            ("wing L/D", f"{DIMS['wing_ld_ratio']}:1 | span "
+                         f"{DIMS['wing_span_m']} m | deploy "
+                         f"{DIMS['wing_deploy_s']}s"),
+        ]
+        for a, b in perf_rows:
+            _row(a, b)
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 3: protection ----
+        _sec("SEC 03 -- PROTECTION RATINGS")
+        prot_rows = [
+            ("ballistic", f"NIJ {DIMS['outer_nij_level']}+ | "
+                          f"{DIMS['outer_max_psi']:,} PSI ply capacity"),
+            ("strike face", f"{DIMS['outer_stop_psi']:,} PSI arrest | "
+                            f"heat {DIMS['outer_heat_tol_c']:,} C"),
+            ("laser", f"{DIMS['outer_laser_tol_kw']} kW/cm^2 | "
+                      f"{DIMS['laser_reflect_pct']}% reflected | "
+                      f"ablate {DIMS['laser_ablate_j_cm2']} J/cm^2"),
+            ("EMP/EMI", ">99% blocked (L2 Faraday, 1MHz-100GHz)"),
+            ("seal", f"vacuum-rated | {DIMS['seal_depth_m']} m dive"),
+            ("radiation", f"{DIMS['rad_shield_g_cm2']} g/cm^2 | "
+                          f"{DIMS['rad_field_deflect_pct']}% field deflect"),
+            ("STF", f"{DIMS['stf_max_psi']:,} PSI capacity | "
+                    f"{DIMS['stf_stiffen_mult']}x stiffened <20ms"),
+        ]
+        for a, b in prot_rows:
+            _row(a, b)
+        # live blunt-strike table
+        sheet.append(("  blunt strike (live solver):", UI_WARN))
+        for nm_, fn, fa, dt_ in (("warhammer 120kN", 120000, 0.020, 0.10),
+                                 ("chieftain 240kN", 240000, 0.030, 0.10),
+                                 ("siege 600kN", 600000, 0.040, 0.12)):
+            _r, _f, g_u, lv_u, vv_u = self.physics.strike_breakdown(
+                fn, fa, dt_, braced=False)
+            _r, _f, g_b, lv_b, vv_b = self.physics.strike_breakdown(
+                fn, fa, dt_, braced=True)
+            pm = st.maglev.surface_attached
+            st.maglev.surface_attached = True
+            _r, _f, g_a, lv_a, vv_a = self.physics.strike_breakdown(
+                fn, fa, dt_, braced=True)
+            st.maglev.surface_attached = pm
+            sheet.append((f"    {nm_:<16} {g_u:>3.0f}g {lv_u:>3.0f}m/s "
+                          f"[{vv_u.split(' ')[0]}] | braced {g_b:>3.0f}g "
+                          f"[{vv_b.split(' ')[0]}] | anch {g_a:>3.0f}g "
+                          f"[{vv_a.split(' ')[0]}]", UI_TEXT))
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 4: propulsion ----
+        _sec("SEC 04 -- PROPULSION (RMF plasma-clutch, Main.py-derived)")
+        prop_rows = [
+            ("pods", f"{DIMS['turbine_count']}x | backpack "
+                     f"{DIMS['turbine_backpack']} forearm "
+                     f"{DIMS['turbine_forearm']} calf {DIMS['turbine_calf']} "
+                     f"thigh {DIMS['turbine_thigh']} helmet "
+                     f"{DIMS['turbine_helmet']}"),
+            ("pod size", f"{DIMS['turbine_d_mm']}mm dia x "
+                         f"{DIMS['turbine_len_mm']}mm | "
+                         f"{DIMS['turbine_rpm_max']:,} RPM max"),
+            ("pod thrust", f"{DIMS['turbine_thrust_dry_lbf']} lbf dry | "
+                           f"{DIMS['turbine_thrust_ab_lbf']} lbf AB"),
+            ("vectoring", f"{DIMS['turbine_vector_deg']} deg gimbal"),
+            ("plasma discs", f"{DIMS['plasma_disc_count']}x "
+                             f"{DIMS['plasma_disc_d_mm']}mm | jet "
+                             f"{DIMS['plasma_jet_v_ms']:,.0f} m/s"),
+            ("plasma pods", f"palm {DIMS['plasma_palm_count']} heel "
+                            f"{DIMS['plasma_heel_count']} backpack "
+                            f"{DIMS['plasma_backpack_count']}"),
+            ("reaction mass", f"{DIMS['fuel_capacity_l']} L "
+                              f"{DIMS['fuel_type']}"),
+            ("propellant", f"{DIMS['plasma_propellant_kg']} kg plasma feed"),
+            ("pod service", f"{DIMS['pod_lru_swap_min']}min LRU swap | "
+                            f"{DIMS['pod_design_life_h']:,.0f}h life"),
+        ]
+        for a, b in prop_rows:
+            _row(a, b)
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 5: power ----
+        _sec("SEC 05 -- POWER & ENERGY")
+        pow_rows = [
+            ("reactor", f"{DIMS['fusion_type']}"),
+            ("fusion output", f"{DIMS['fusion_power_kw']} kW"),
+            ("fuel pellet", f"{DIMS['fusion_pellet_g']} g D-He3"),
+            ("battery", f"{DIMS['battery_type']} | {DIMS['battery_wh']} Wh "
+                        f"| {DIMS['battery_wh_kg']} Wh/kg"),
+            ("battery life", f"{DIMS['battery_life_hours']} h housekeeping"),
+            ("eshield store", f"{DIMS['eshield_max_charge_kj']} kJ | "
+                              f"{DIMS['eshield_recharge_kj_s']} kJ/s"),
+            ("plasma shunt", f"{DIMS['plasma_shunt_max_kj']} kJ"),
+        ]
+        for a, b in pow_rows:
+            _row(a, b)
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 6: subsystem roster (live) ----
+        _sec("SEC 06 -- SUBSYSTEM ROSTER (live status)")
+        roster = [
+            ("frame", "CFRP FRAME"), ("muscle", "DEA-STF MUSCLE"),
+            ("neural", "NEURAL BCI"), ("ai_copilot", "VERA AI COPILOT"),
+            ("auto_aim", "AUTO-AIM"), ("defense", "DEFENSE AI"),
+            ("jump", "JUMP ASSIST"), ("thermal", "THERMAL MGMT"),
+            ("life_support", "LIFE SUPPORT"), ("helmet", "HELMET"),
+            ("dive", "DIVE"), ("space", "SPACE"),
+            ("plasma", "PLASMA THRUST"), ("power", "POWER MGMT"),
+            ("stealth", "STEALTH"), ("vision", "VISION MODES"),
+            ("grapple", "GRAPPLE"), ("parachute", "E-PARACHUTE"),
+            ("drones", "DRONE SWARM"), ("countermeasures", "COUNTERMEASURE"),
+            ("eshield", "ENERGY SHIELD"), ("edefense", "DIRECTED ENERGY"),
+            ("tshield", "TACTICAL SHIELD"), ("regen", "SELF-REPAIR"),
+            ("maintenance", "MAINTENANCE"), ("stun", "STUN"),
+            ("voice", "VOICE CMD"), ("beacon", "E-BEACON"),
+            ("maglev", "MAGLEV"), ("rtos", "SUIT RTOS"),
+        ]
+        for attr, label in roster:
+            o = getattr(st, attr, None)
+            s_ = "--"
+            for f_ in ("status_str", "status"):
+                v = getattr(o, f_, None)
+                if isinstance(v, str) and v:
+                    s_ = v
+                    break
+            row = f"  {label:<17} {s_}"
+            while fx.size(row)[0] > pw_r.w - 20:
+                row = row[:-1]
+            sheet.append((row, UI_TEXT))
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 7: weight manifest ----
+        _sec("SEC 07 -- PARTS MANIFEST")
+        for p in sorted(self.parts, key=lambda p: -p.weight_kg):
+            pct = p.weight_kg / total_wt * 100 if total_wt else 0
+            ln = getattr(p, "layer_num", p.order)
+            sheet.append((f"  {p.name.split('(')[0].strip():<26} "
+                          f"L{ln}  {p.weight_kg:>5.2f} kg  {pct:>4.1f}%",
+                          UI_TEXT))
+        sheet.append((f"  {'TOTAL':<26}     {total_wt:>5.1f} kg  100.0%",
+                      UI_ACCENT))
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 8: sub-component inventory ----
+        _sec("SEC 08 -- SUB-COMPONENT INVENTORY")
+        tot_sub = 0
+        for p in self.parts:
+            for sc_ in PART_DB.get(p.key, {}).get("sub_components", []):
+                cnt = sc_.get("count", 1)
+                tot_sub += cnt
+                nm_ = sc_.get("name", "?")
+                det = sc_.get("detail", "")
+                row = f"  [{cnt:>3}x] {nm_} -- {det}"
+                while fx.size(row)[0] > pw_r.w - 20 and len(row) > 4:
+                    row = row[:-1]
+                sheet.append((row, UI_TEXT))
+        sheet.append((f"  TOTAL PIECES: {tot_sub}", UI_ACCENT))
+        sheet.append(("", UI_DIM))
+
+        # ---- SECTION 9: environment + build ----
+        _sec("SEC 09 -- ENVIRONMENT & BUILD")
+        total_bt = sum(PART_DB.get(p.key, {}).get(
+            "build_details", {}).get("time_min", 0) for p in self.parts)
+        diff_counts = {}
+        for p in self.parts:
+            d = PART_DB.get(p.key, {}).get(
+                "build_details", {}).get("difficulty", "?")
+            diff_counts[d] = diff_counts.get(d, 0) + 1
+        diff_str = "  ".join(f"{k}:{v}" for k, v in
+                              sorted(diff_counts.items()))
+        env_rows = [
+            ("environments", "ground | underwater | dive | hover | cruise "
+                             "| glide | pulse | space"),
+            ("BCI", f"{DIMS['bci_type']} | <{DIMS['bci_latency_ms']}ms | "
+                    f"{DIMS['bci_crypto']} | air-gapped"),
+            ("assembly time", f"{total_bt} min ({total_bt // 60}h "
+                              f"{total_bt % 60:02d}m)"),
+            ("difficulty", diff_str),
+        ]
+        for a, b in env_rows:
+            _row(a, b)
+        sheet.append(("", UI_DIM))
+        sheet.append(("=== END OF SPEC SHEET -- MK8-SPEC-001 REV F ===",
+                      UI_ACCENT))
+
+        line_h = 14
+        content_h = 50 + len(sheet) * line_h + 20
+        old_clip = scr.get_clip()
+        scr.set_clip(pw_r.inflate(-4, -4))
+        scr.blit(fs.render("SUIT SPECIFICATION SHEET", True, UI_ACCENT),
+                 (pw_r.x + 8, pw_r.y + 8))
+        scr.blit(fx.render("full DIMS/PART_DB detail -- wheel/arrows scroll",
+                           True, UI_DIM), (pw_r.x + 8, pw_r.y + 24))
+        pygame.draw.line(scr, UI_PANEL_HI, (pw_r.x + 8, pw_r.y + 40),
+                         (pw_r.x + pw_r.w - 8, pw_r.y + 40), 1)
+        ly2 = pw_r.y + 46 - self.scroll["ov"]
+        for txt, col in sheet:
+            if ly2 > pw_r.bottom - 8:
+                break
+            if ly2 + line_h >= pw_r.y + 42:
+                scr.blit(fx.render(txt, True, col), (pw_r.x + 8, ly2))
+            ly2 += line_h
+        scr.set_clip(old_clip)
+        self._scroll_draw("ov", pygame.Rect(pw_r.x, pw_r.y + 42, pw_r.w,
+                                            pw_r.h - 42), content_h - 46)
 
     def _draw_scenario_info(self, surf, rect):
         """Draw combat scenario info overlay."""
         x = rect.x + rect.w // 2 - 100
         y = rect.y + 160
-        _panel(surf, x, y, 200, 50, 200)
+        _dpanel(surf, x, y, 200, 50, 220)
         info = f"WAVE {self.scenario_wave}  KILLS: {self.scenario_kills}  TIME: {self.scenario_timer:.0f}s"
-        surf.blit(self.font_sm.render(info, True, C_ACCENT2), (x + 8, y + 6))
+        surf.blit(self.font_sm.render(info, True, UI_ACCENT), (x + 8, y + 6))
         alive = sum(1 for t in self.state.auto_aim.targets if not t.hit)
-        surf.blit(self.font_sm.render(f"Targets alive: {alive}", True, C_WARN if alive > 0 else C_OK), (x + 8, y + 24))
+        surf.blit(self.font_sm.render(f"Targets alive: {alive}", True, UI_WARN if alive > 0 else UI_GOOD), (x + 8, y + 24))
 
-    def _draw_showcase(self, surf, rect):
-        """Draw showcase mode: 3D exploded detail view + spec panel with math proof."""
-        if not self.showcase_parts:
-            return
-        sp = self.showcase_parts[self.showcase_idx]
+    def _draw_systems_view(self, rect):
+        """SYSTEMS tab: left showcase list + 3D detail + scrollable specs."""
+        if self.showcase_parts is None:
+            self.showcase_parts = get_all_showcases()
+        # --- left: showcase list ---
+        _dpanel(self.screen, 8, TOP_BAR_H + 8, LEFT_PANEL_W - 16,
+                min(rect.h - 16, 78 + (len(self.showcase_parts)
+                                       + len(CAP_SYS_ITEMS)) * 20))
+        n_show = len(self.showcase_parts)
+        self.screen.blit(self.font_sm.render("SHOWCASES", True, UI_ACCENT),
+                         (20, TOP_BAR_H + 16))
+        self.screen.blit(self.font_xs.render(
+            f"{n_show} hw + {len(CAP_SYS_ITEMS)} ops  |  click / </>", True, UI_DIM),
+            (20, TOP_BAR_H + 30))
+        y = TOP_BAR_H + 48
+        for i, sp in enumerate(self.showcase_parts):
+            rr = pygame.Rect(14, y - 3, LEFT_PANEL_W - 28, 19)
+            self._row_rects.append((rr, "showcase", i))
+            hov = rr.collidepoint(self.mouse)
+            sel = i == self.sel_showcase
+            if sel or hov:
+                pygame.draw.rect(self.screen, UI_PANEL_HI, rr, border_radius=3)
+            nm = sp.name.split("—")[0].strip() if "—" in sp.name else sp.name
+            while nm and self.font_xs.size(f"{i + 1} {nm}")[0] > LEFT_PANEL_W - 46:
+                nm = nm[:-1]
+            col = UI_SEL if sel else (UI_TEXT if hov else UI_DIM)
+            self.screen.blit(self.font_xs.render(f"{i + 1} {nm}", True, col),
+                             (22, y))
+            y += 20
+        # --- CAPABILITIES divider + operational systems ---
+        self.screen.blit(self.font_xs.render("-- CAPABILITIES --", True,
+                         UI_ACCENT), (22, y))
+        y += 18
+        for ci, (cname, _, _) in enumerate(CAP_SYS_ITEMS):
+            i = n_show + ci
+            rr = pygame.Rect(14, y - 3, LEFT_PANEL_W - 28, 19)
+            self._row_rects.append((rr, "showcase", i))
+            hov = rr.collidepoint(self.mouse)
+            sel = i == self.sel_showcase
+            if sel or hov:
+                pygame.draw.rect(self.screen, UI_PANEL_HI, rr, border_radius=3)
+            nm = cname.split("//")[0].strip()
+            while nm and self.font_xs.size(f"{i + 1} {nm}")[0] > LEFT_PANEL_W - 46:
+                nm = nm[:-1]
+            col = UI_SEL if sel else (UI_TEXT if hov else UI_DIM)
+            self.screen.blit(self.font_xs.render(f"{i + 1} {nm}", True, col),
+                             (22, y))
+            y += 20
+        # --- 3D + spec column in the remaining content rect ---
+        self._draw_showcase(pygame.Rect(LEFT_PANEL_W, rect.y,
+                                      rect.w - LEFT_PANEL_W, rect.h))
 
-        # --- Left side: 3D rendered showcase part ---
-        pw = min(410, int(rect.w * 0.32))
-        render_rect = pygame.Rect(rect.x, rect.y, rect.w - pw - 20, rect.h)
-        surf.set_clip(render_rect)
+    def _render_showcase_part(self, scr, render_rect, sp):
+        """Project a showcase Part's meshes into `render_rect` on the light
+        stage (shared by SYSTEMS and FLIGHT SYSTEMS views)."""
+        self._draw_stage(render_rect)
+        self._viewport = render_rect
+        old_clip = scr.get_clip()
+        scr.set_clip(render_rect)
 
         cx = render_rect.x + render_rect.w / 2.0
         cy = render_rect.y + render_rect.h / 2.0
         focal = min(render_rect.w, render_rect.h) * 0.8
-        az = self.model_renderer.az
-        el = self.model_renderer.el
-        Rcam = rot_x(el) @ rot_y(az)
+        Rcam = rot_x(self.model_renderer.el) @ rot_y(self.model_renderer.az)
         light = self.model_renderer.light
 
         polys = []
         default_ang = self.angles.get("default", 0.0)
 
-        # Auto-frame: compute bounding box of all meshes to set camera distance
-        all_wv = []
-        for m in sp.meshes:
-            wv = m.world_verts(self.angles.get(m.group, default_ang))
-            all_wv.append(wv)
-        if all_wv:
-            all_pts = np.vstack(all_wv)
-            bbox_min = all_pts.min(axis=0)
-            bbox_max = all_pts.max(axis=0)
-            bbox_size = np.linalg.norm(bbox_max - bbox_min)
-            dist = max(bbox_size * 0.8, 1.0)
+        wvs = [(b, _batch_world(b, self.angles.get(b["group"], default_ang)))
+               for b in sp.batches()]
+        if wvs:
+            all_pts = np.vstack([w for _, w in wvs])
+            dist = max(np.linalg.norm(all_pts.max(axis=0)
+                                      - all_pts.min(axis=0)) * 0.8, 0.08)
         else:
             dist = max(3.0, self.model_renderer.dist * 0.5)
+        dist *= getattr(self, "sc_zoom", 1.0)
 
-        for m in sp.meshes:
-            wv = m.world_verts(self.angles.get(m.group, default_ang))
+        for b, wv in wvs:
             cam = wv @ Rcam.T
             cam[:, 2] += dist
-            col = m.color
-            if m.emissive:
+            col = b["color"]
+            if b["emissive"]:
                 col = _mix(col, (255, 255, 255), 0.25)
             z = cam[:, 2]
             safe = np.where(z > 0.05, z, 1e9)
             sx = cx + focal * cam[:, 0] / safe
             sy = cy - focal * cam[:, 1] / safe
-            _emit_polys(polys, cam, sx, sy, col, light, True, m.emissive,
-                        _face_groups(m), 3.0, False)
+            _emit_polys(polys, cam, sx, sy, col, light, True, b["emissive"],
+                        b["faces"], 3.0, False)
 
         polys.sort(key=lambda t: t[0], reverse=True)
         for _, pts, fcol, hl in polys:
             if len(pts) >= 3:
                 try:
-                    pygame.draw.polygon(surf, fcol, pts)
-                    pygame.draw.polygon(surf, (12, 14, 20), pts, 1)
+                    pygame.draw.polygon(scr, fcol, pts)
+                    pygame.draw.polygon(scr, (12, 14, 20), pts, 1)
                 except Exception:
                     pass
 
-        surf.set_clip(None)
+        scr.set_clip(old_clip)
+
+    def _showcase_live(self, sp):
+        """Live state rows for the telemetry strip under each showcase."""
+        st = self.state
+        pl = st.plasma
+        k = sp.key
+        try:
+            if k == "turbine_showcase":
+                return [(f"RPM {st.turbine_rpm:6.0f}", UI_TEXT),
+                        (f"THRUST {pl.thrust_n:7.0f} N", UI_TEXT),
+                        (f"REGIME {pl.regime.upper()}", UI_GOOD),
+                        (f"PODS {pl.healthy_frac*100:3.0f}% ok"
+                         f" ({pl.pods_failed} dead)", UI_TEXT),
+                        (f"COUPLING {pl.coupling:.2f}", UI_TEXT),
+                        (f"SEALS {'SHUT' if st.turbine_covers > 0.5 else 'OPEN'}",
+                         UI_TEXT)]
+            if k == "plasma_showcase":
+                return [(f"REGIME {pl.regime.upper()}", UI_GOOD),
+                        (f"THRUST {pl.thrust_n:7.0f} N", UI_TEXT),
+                        (f"V_EXH {pl.exhaust_v/1000.0:5.1f} km/s", UI_TEXT),
+                        (f"DRAW {pl.power_draw_w/1000.0:5.1f} kW", UI_TEXT),
+                        (f"PROP {pl.propellant_kg:.1f} kg + res {st.fuel_kg:.1f} kg",
+                         UI_TEXT),
+                        (f"ENV {st.env_name}", UI_DIM)]
+            if k == "power_showcase":
+                return [(f"SOC {st.battery_soc*100:5.1f} %", UI_GOOD
+                         if st.battery_soc > 0.3 else UI_WARN),
+                        (f"FUSION {DIMS['fusion_power_kw']} kW rated", UI_TEXT),
+                        (f"DRAW {pl.power_draw_w/1000.0:5.1f} kW", UI_TEXT),
+                        (f"HOUSE {pl.HOUSEKEEPING_W/1000.0:.1f} kW", UI_TEXT),
+                        (f"RESERVE {st.fuel_kg:4.1f} kg", UI_TEXT),
+                        (f"THROTTLE {st.throttle*100:3.0f}%", UI_TEXT)]
+            if k == "helmet_showcase":
+                ls = st.life_support
+                return [(f"O2 {st.o2_level*100:5.1f} %", UI_GOOD),
+                        (f"CO2 {ls.co2_ppm:6.0f} ppm", UI_TEXT),
+                        (f"SEAL {st.seal_pressure:5.1f} kPa", UI_TEXT),
+                        (f"INTEGRITY {ls.seal_integrity*100:3.0f}%", UI_TEXT),
+                        (f"VISOR cam-digital hybrid", UI_DIM),
+                        (f"NEURAL {st.neural.signal_quality*100:3.0f}%", UI_TEXT)]
+            if k == "inner_showcase":
+                return [(f"BODY T {st.temp_inner:4.1f} C", UI_TEXT),
+                        (f"EMG grid 64-ch active", UI_DIM),
+                        (f"SEAL {st.seal_pressure:5.1f} kPa", UI_TEXT),
+                        (f"O2 {st.o2_level*100:5.1f} %", UI_TEXT),
+                        (f"SKIN {st.thermal.skin_temp:4.1f} C", UI_TEXT),
+                        (f"HR {st.heart_rate:3.0f} bpm", UI_TEXT)]
+            if k == "middle_showcase":
+                fa = st.muscle.force_output
+                arm = fa.get("right_arm", 0.0) + fa.get("left_arm", 0.0)
+                return [(f"VOLTAGE {st.muscle.voltage*600:4.0f} V", UI_TEXT),
+                        (f"ARM FORCE {arm:5.0f} N", UI_TEXT),
+                        (f"DEA x{DIMS['dea_sublayers']} sublayers", UI_DIM),
+                        (f"THROTTLE {st.throttle*100:3.0f}%", UI_TEXT),
+                        (f"G {st.g_load:4.2f}", UI_TEXT),
+                        (f"STF bladders armed", UI_DIM)]
+            if k == "armor_showcase":
+                return [(f"SKIN T {st.temp_outer:4.1f} C", UI_TEXT),
+                        (f"G LOAD {st.g_load:4.2f}", UI_TEXT),
+                        (f"SEAL {st.life_support.seal_integrity*100:3.0f}%",
+                         UI_TEXT),
+                        (f"NIJ IV+ rated", UI_DIM),
+                        (f"ENV {st.env_name}", UI_DIM),
+                        (f"ALT {st.altitude:6.0f} m", UI_TEXT)]
+            if k == "frame_showcase":
+                return [(f"G LOAD {st.g_load:4.2f}", UI_TEXT),
+                        (f"ALT {st.altitude:6.0f} m", UI_TEXT),
+                        (f"SPD {float(np.linalg.norm(st.velocity)):5.1f} m/s",
+                         UI_TEXT),
+                        (f"TELESCOPING joints", UI_DIM),
+                        (f"LOAD cells 12x live", UI_DIM),
+                        (f"FRAME ok", UI_GOOD)]
+            if k == "wing_showcase":
+                return [(f"DEPLOY {st.wing_deploy*100:3.0f}%", UI_GOOD
+                         if st.wing_deploy > 0.5 else UI_TEXT),
+                        (f"MEMBRANE {st.wing_integrity*100:3.0f}%", UI_TEXT),
+                        (f"SPD {float(np.linalg.norm(st.velocity)):5.1f} m/s",
+                         UI_TEXT),
+                        (f"L/D {DIMS['wing_ld_ratio']}:1", UI_DIM),
+                        (f"SPAN {DIMS['wing_span_m']} m", UI_DIM),
+                        (f"ALT {st.altitude:6.0f} m", UI_TEXT)]
+            if k == "neural_showcase":
+                n_alive = sum(1 for t in st.auto_aim.targets if not t.hit)
+                return [(f"SIGNAL {st.neural.signal_quality*100:3.0f}%",
+                         UI_GOOD if st.neural.signal_quality > 0.7 else UI_WARN),
+                        (f"TARGETS {n_alive}", UI_TEXT),
+                        (f"LOCK {'YES' if st.auto_aim.lock_acquired else 'no'}",
+                         UI_WARN if st.auto_aim.lock_acquired else UI_DIM),
+                        (f"DODGE {'YES' if st.auto_aim.dodge_recommended else 'no'}",
+                         UI_TEXT),
+                        (f"EEG 256ch @ 20kHz", UI_DIM),
+                        (f"VERA 3.0 online", UI_DIM)]
+            # atomic/material showcases: static models
+            return [(f"ENV {st.env_name}", UI_DIM),
+                    (f"MODEL static lattice", UI_DIM),
+                    (f"G LOAD {st.g_load:4.2f}", UI_TEXT)]
+        except AttributeError:
+            return [("LIVE state n/a", UI_DIM)]
+
+    # ---------- CAPABILITY entries (operational systems) ----------
+
+    def _cap_fmt(self):
+        """Placeholder dict for CAP_SYS_ITEMS doc text -- all values pulled
+        live from SuitState / DIMS so the dossier can't drift stale."""
+        st = self.state
+        aa, df, jp = st.auto_aim, st.defense, st.jump
+        _r, _f, war_g, _l, war_v = self.physics.strike_breakdown(
+            DIMS["hammer_force_n"], DIMS["hammer_face_area_m2"],
+            DIMS["hammer_duration_s"], braced=True)
+        _r, _f, war_g0, _l, _v = self.physics.strike_breakdown(
+            DIMS["hammer_force_n"], DIMS["hammer_face_area_m2"],
+            DIMS["hammer_duration_s"], braced=False)
+        _r, _f, sg_g, _l, _v = self.physics.strike_breakdown(
+            600000, 0.040, 0.12, braced=True)
+        # anchored rating: maglev flag on for the call, then restored
+        prev_mag = st.maglev.surface_attached
+        st.maglev.surface_attached = True
+        _r, _f, sga_g, _l, sga_v = self.physics.strike_breakdown(
+            600000, 0.040, 0.12, braced=True)
+        st.maglev.surface_attached = prev_mag
+        def _s(o, *attrs):
+            for a in attrs:
+                v = getattr(o, a, None)
+                if isinstance(v, str) and v:
+                    return v
+            return "--"
+        jlocked = sum(1 for v in getattr(st.frame, "joint_locked", {}).values()
+                      if v)
+        return {
+            "jump_ft": DIMS["perf_jump_vertical_ft"],
+            "jump_state": jp.status_str if isinstance(jp.status_str, str)
+                          else "--",
+            "jump_peak_ft": f"{jp.jump_peak_height / 0.3048:.0f}",
+            "jump_total": jp.total_jumps,
+            "muscle_n": f"{st.muscle.total_force_n:.0f}",
+            "punch_lbs": f"{DIMS['perf_punch_lbs']:,}",
+            "def_react_ms": f"{df.reaction_ms:.0f}",
+            "def_status": df.status_str if isinstance(df.status_str, str)
+                          else "--",
+            "war_g": f"{war_g:.0f}", "war_v": war_v,
+            "war_g0": f"{war_g0:.0f}",
+            "siege_g": f"{sga_g:.0f}", "siege_v": sga_v,
+            "siege_g0": f"{sg_g:.0f}",
+            "aim_mi": DIMS["perf_aim_range_miles"],
+            "aim_pct": DIMS["perf_aim_accuracy_pct"],
+            "max_tracked": aa.max_tracked,
+            "muzzle": f"{aa.muzzle_velocity:.0f}",
+            "lock_ms": f"{aa.lock_required_s * 1000:.0f}",
+            "mounts": len(aa.weapon_mounts),
+            "aim_status": (f"engaged={aa.engaged} lock="
+                           f"{'YES' if aa.lock_acquired else 'no'} "
+                           f"tracks={len(aa.tracked_targets)} "
+                           f"hits={aa.shots_hit}/{aa.shots_fired} "
+                           f"dodge={'YES' if aa.dodge_recommended else 'no'}"),
+            "dodge": "YES" if aa.dodge_recommended else "no",
+            "inbound": len(aa.inbound_threats),
+            "jlocked": jlocked,
+            "stf": "RIGID" if getattr(st.muscle, "stf_stiffened", False)
+                   else "flex",
+            "vis_match": DIMS["stealth_visual_match_pct"],
+            "ir_red": DIMS["stealth_ir_reduction_pct"],
+            "rcs_frac": f"{st.stealth.radar_cross_section:.2f}",
+            "stealth_w": DIMS["stealth_power_draw_w"],
+            "cool_s": DIMS["stealth_cooldown_s"],
+            "stealth_status": st.stealth.status_str
+                              if isinstance(st.stealth.status_str, str) else "--",
+            "maglev_status": (f"{st.maglev.status} attached="
+                              f"{'YES' if st.maglev.surface_attached else 'no'} "
+                              f"grip={st.maglev.adhesion_n:.0f}N"),
+            "grapple_status": (f"{st.grapple.status} shots={st.grapple.shots_fired} "
+                               f"anchored={'YES' if st.grapple.anchored else 'no'}"),
+            "dive_status": _s(st.dive, "status_str"),
+            "space_status": _s(st.space, "status_str"),
+            "ls_status": _s(st.life_support, "status_str"),
+            "chute_status": _s(st.parachute, "status", "status_str"),
+            "maint_status": _s(st.maintenance, "status_str"),
+            "regen_status": _s(st.regen, "status", "status_str"),
+            "cm_status": _s(st.countermeasures, "status", "status_str"),
+            "tshield_status": _s(st.tshield, "status", "status_str"),
+            "eshield_status": _s(st.eshield, "status", "status_str"),
+            "eshield_kj": DIMS["eshield_max_charge_kj"],
+            "drone_status": _s(st.drones, "status", "status_str"),
+            "drone_n": len(st.drones.drones),
+            "drone_rng": DIMS["drone_range_km"],
+            "drone_spd": DIMS["drone_speed_mph"],
+            "neural_status": _s(st.neural, "status_str"),
+            "ai_status": _s(st.ai_copilot, "status_str"),
+            "voice_status": _s(st.voice, "status", "status_str"),
+            "vmodes": len(getattr(st.vision, "MODES", []) or [1] * 7),
+        }
+
+    def _cap_live(self, idx):
+        """Telemetry strip rows for a capability entry."""
+        st = self.state
+        try:
+            if idx == 0:   # JUMP ASSIST
+                j = st.jump
+                col = UI_GOOD if j.jumping else (UI_WARN if j.charging
+                                               else UI_TEXT)
+                state = ("JUMPING" if j.jumping else
+                         "CHARGING" if j.charging else "READY")
+                return [(f"STATE {state}", col),
+                        (f"CHARGE {j.charge * 100:3.0f}%", UI_TEXT),
+                        (f"PEAK {j.jump_peak_height / 0.3048:4.0f} ft", UI_TEXT),
+                        (f"RATED {j.max_jump_ft:.0f} ft", UI_DIM),
+                        (f"JUMPS {j.total_jumps}", UI_TEXT),
+                        (f"LEG {st.muscle.total_force_n:.0f} N", UI_TEXT)]
+            if idx == 1:   # DEFENSE AI
+                d = st.defense
+                col = UI_WARN if d.active else UI_GOOD
+                return [(f"STATE {d.state}", col),
+                        (f"STANCE {d.stance}", UI_TEXT),
+                        (f"REACT {d.reaction_ms:.0f}ms", UI_TEXT),
+                        (f"PUNCH {d.punch_force_lbs:.0f} lb", UI_WARN),
+                        (f"BLOCKS {d.blocks}", UI_TEXT),
+                        (f"NEUTRALIZED {d.threats_neutralized}", UI_GOOD)]
+            if idx == 2:   # AUTO-AIM
+                a = st.auto_aim
+                return [(f"TRACKS {len(a.tracked_targets)}", UI_TEXT),
+                        (f"LOCK {'YES' if a.lock_acquired else 'no'}",
+                         UI_WARN if a.lock_acquired else UI_DIM),
+                        (f"RANGE 4 mi", UI_DIM),
+                        (f"ACC {a.accuracy_pct:.0f}%", UI_GOOD),
+                        (f"HITS {a.shots_hit}/{a.shots_fired}", UI_TEXT),
+                        (f"IFF {'QUERY' if a.iff_query_active else 'idle'}",
+                         UI_DIM)]
+            if idx == 3:   # SPIDER-SENSE
+                a = st.auto_aim
+                jl = sum(1 for v in getattr(st.frame, "joint_locked",
+                                            {}).values() if v)
+                return [(f"DODGE {'YES' if a.dodge_recommended else 'no'}",
+                         UI_WARN if a.dodge_recommended else UI_GOOD),
+                        (f"INBOUND {len(a.inbound_threats)}", UI_TEXT),
+                        (f"JOINTS {jl}/20", UI_TEXT),
+                        (f"STF {'RIGID' if getattr(st.muscle, 'stf_stiffened', False) else 'flex'}",
+                         UI_WARN if getattr(st.muscle, 'stf_stiffened', False)
+                         else UI_DIM),
+                        (f"DEFENSE {st.defense.state}", UI_TEXT),
+                        (f"G {st.g_load:4.2f}", UI_TEXT)]
+            if idx == 4:   # STEALTH
+                s = st.stealth
+                col = UI_GOOD if s.is_stealthed else UI_DIM
+                return [(f"LEVEL {s.activation_level * 100:3.0f}%", col),
+                        (f"IR x{s.ir_signature:.2f}", UI_TEXT),
+                        (f"RCS {s.radar_cross_section:.2f}m2", UI_TEXT),
+                        (f"VIS {s.visual_match * 100:.0f}%", UI_TEXT),
+                        (f"PANELS {s.panel_count}", UI_DIM),
+                        (f"DRAW {s.power_draw_w:.0f}W", UI_TEXT)]
+            if idx == 5:   # MAGLEV
+                m = st.maglev
+                col = UI_GOOD if m.surface_attached else UI_DIM
+                return [(f"STATUS {m.status}", col),
+                        (f"ATTACHED {'YES' if m.surface_attached else 'no'}",
+                         col),
+                        (f"GRIP {m.adhesion_n:.0f}N", UI_TEXT),
+                        (f"SURFACE {m.surface_type}", UI_TEXT),
+                        (f"CLIMB {m.distance_climbed:.1f}m", UI_TEXT),
+                        (f"DRAW {m.power_draw_w:.0f}W", UI_TEXT)]
+            if idx == 6:   # GRAPPLE
+                g = st.grapple
+                return [(f"STATUS {g.status}", UI_GOOD if g.anchored else UI_TEXT),
+                        (f"ANCHORED {'YES' if g.anchored else 'no'}", UI_TEXT),
+                        (f"SHOTS {g.shots_fired}", UI_TEXT),
+                        (f"HITS {g.anchors_hit}", UI_TEXT),
+                        (f"LINE {g.paid_length:.1f}m", UI_TEXT),
+                        (f"GRIP {g.anchor_grip_n:.0f}N", UI_TEXT)]
+            if idx == 7:   # DIVE + SPACE
+                return [(f"DIVE {st.dive.status_str}", UI_TEXT),
+                        (f"SPACE {st.space.status_str}", UI_TEXT),
+                        (f"LIFE {st.life_support.status_str}", UI_GOOD),
+                        (f"O2 {st.o2_level * 100:.0f}%", UI_TEXT),
+                        (f"SEAL {st.life_support.seal_integrity * 100:.0f}%",
+                         UI_TEXT),
+                        (f"ENV {st.env_name}", UI_DIM)]
+            if idx == 8:   # EMERGENCY
+                return [(f"CHUTE {st.parachute.status}", UI_TEXT),
+                        (f"BEACON {st.beacon.status}", UI_DIM),
+                        (f"STUN {st.stun.status}", UI_DIM),
+                        (f"MAINT {st.maintenance.status_str}", UI_TEXT),
+                        (f"REGEN {st.regen.status}", UI_TEXT),
+                        (f"SEAL {st.life_support.seal_integrity * 100:.0f}%",
+                         UI_TEXT)]
+            if idx == 9:   # ACTIVE DEFENSE
+                return [(f"CM {st.countermeasures.status}", UI_TEXT),
+                        (f"TSHIELD {st.tshield.status}", UI_TEXT),
+                        (f"ESHIELD {st.eshield.status}", UI_GOOD),
+                        (f"CHARGE {st.eshield.charge_pct:.0f}%", UI_TEXT),
+                        (f"DRONES {st.drones.status}", UI_TEXT),
+                        (f"VAPORIZED {st.eshield.projectiles_vaporized}", UI_DIM)]
+            # idx 10: VERA / co-pilot
+            return [(f"NEURAL {st.neural.signal_quality * 100:3.0f}%", UI_GOOD),
+                    (f"AI {st.ai_copilot.status_str}", UI_TEXT),
+                    (f"VOICE {st.voice.status}", UI_TEXT),
+                    (f"VISION {st.vision.status_str}", UI_TEXT),
+                    (f"LOCK {'YES' if st.auto_aim.lock_acquired else 'no'}",
+                     UI_DIM),
+                    (f"MODE {st.flight_mode}", UI_DIM)]
+        except AttributeError:
+            return [("LIVE state n/a", UI_DIM)]
+
+    def _draw_capability(self, rect):
+        """Operational-capability dossier: suit-subset 3D render + live
+        telemetry + formatted doc (mirrors _draw_flight_systems_view)."""
+        scr = self.screen
+        ci = self.sel_showcase - len(self.showcase_parts)
+        cname, (rkind, rval), doc = CAP_SYS_ITEMS[ci]
+
+        # Build a Part whose meshes are the relevant suit subset (cached).
+        cache_key = f"_cap_part_{ci}"
+        sp = getattr(self, cache_key, None)
+        if sp is None:
+            keys = rval if rkind == "suit" else []
+            sub = [p for p in self.parts if p.key in keys]
+            sp = Part(f"cap_{ci}", cname,
+                      [m for p in sub for m in p.meshes], [], 0, 0, UI_TEXT)
+            setattr(self, cache_key, sp)
+
+        pw = min(410, int(rect.w * 0.32))
+        tele_h = 64
+        render_rect = pygame.Rect(rect.x, rect.y, rect.w - pw - 20,
+                                  rect.h - tele_h)
+        self._render_showcase_part(scr, render_rect, sp)
 
         # Title bar
-        _panel(surf, render_rect.x + 8, render_rect.y + 8, render_rect.w - 16, 28, 230)
-        surf.blit(self.font.render(sp.name, True, C_ACCENT), (render_rect.x + 14, render_rect.y + 12))
-        nav = f"[{self.showcase_idx + 1}/{len(self.showcase_parts)}]  [ / ] to cycle"
-        surf.blit(self.font_sm.render(nav, True, C_DIM), (render_rect.x + render_rect.w - 200, render_rect.y + 14))
+        _dpanel(scr, render_rect.x + 8, render_rect.y + 8,
+                render_rect.w - 16, 28, 230)
+        scr.blit(self.font_sm.render(cname, True, UI_ACCENT),
+                 (render_rect.x + 14, render_rect.y + 14))
+        total = len(self.showcase_parts) + len(CAP_SYS_ITEMS)
+        nav = f"[{self.sel_showcase + 1}/{total}]  </> cycle"
+        scr.blit(self.font_xs.render(nav, True, UI_DIM),
+                 (render_rect.right - 132, render_rect.y + 15))
+        scr.blit(self.font_xs.render("OPERATIONAL SYSTEM", True, UI_GOOD),
+                 (render_rect.x + 14, render_rect.y + 44))
+
+        # Live telemetry strip
+        tele = pygame.Rect(render_rect.x, render_rect.bottom + 4,
+                           render_rect.w, tele_h - 4)
+        _dpanel(scr, *tele, alpha=235)
+        scr.blit(self.font_xs.render("LIVE STATE", True, UI_ACCENT),
+                 (tele.x + 10, tele.y + 6))
+        rows = self._cap_live(ci)
+        col_w = max(150, (tele.w - 20) // 3)
+        for i, (txt, col) in enumerate(rows):
+            tx = tele.x + 10 + (i % 3) * col_w
+            ty = tele.y + 24 + (i // 3) * 14
+            scr.blit(self.font_xs.render(txt, True, col), (tx, ty))
+
+        # --- right: scrollable doc dossier ---
+        pw_r = pygame.Rect(rect.x + rect.w - pw - 10, rect.y + 10,
+                           pw, rect.h - 20)
+        _dpanel(scr, *pw_r, alpha=235)
+        self._scroll_zones["showcase"] = pw_r
+        line_h = 15
+        fmt = self._cap_fmt()
+        try:
+            doc_text = doc.format(**fmt)
+        except (KeyError, IndexError, ValueError):
+            doc_text = doc   # a stray brace must never blank the dossier
+        max_w = pw - 20
+        wrapped = []
+        for raw in doc_text.split("\n"):
+            if not raw or self.font_xs.size(raw)[0] <= max_w:
+                wrapped.append(raw)
+                continue
+            indent = raw[:len(raw) - len(raw.lstrip())] + "  "
+            words, cur, first = raw.split(), "", True
+            for w_ in words:
+                trial = f"{cur} {w_}".strip()
+                head = "" if first else indent
+                if cur and self.font_xs.size(head + trial)[0] > max_w:
+                    wrapped.append(head + cur)
+                    cur, first = w_, False
+                else:
+                    cur = trial
+            if cur:
+                wrapped.append(("" if first else indent) + cur)
+        dossier_lines = [f"=== {cname} ===", ""] + wrapped
+        content_h = 40 + len(dossier_lines) * line_h + 24
+        old_clip = scr.get_clip()
+        scr.set_clip(pw_r.inflate(-4, -4))
+
+        scr.blit(self.font_sm.render("CAPABILITY DOSSIER", True, UI_ACCENT),
+                 (pw_r.x + 8, pw_r.y + 8))
+        name = cname
+        while self.font_xs.size(name)[0] > pw - 20:
+            name = name[:-1]
+        scr.blit(self.font_xs.render(name, True, UI_DIM),
+                 (pw_r.x + 8, pw_r.y + 26))
+        pygame.draw.line(scr, UI_PANEL_HI, (pw_r.x + 8, pw_r.y + 44),
+                         (pw_r.x + pw - 8, pw_r.y + 44), 1)
+
+        ly = pw_r.y + 50 - self.scroll["showcase"]
+        for line in dossier_lines:
+            if ly > pw_r.bottom - 10:
+                break
+            if ly + line_h < pw_r.y + 46:
+                ly += line_h
+                continue
+            if line.startswith("==="):
+                color = UI_ACCENT
+            elif line.startswith(("WHAT", "From ", "Strike ", "This is")):
+                color = UI_SEL
+            elif line == "":
+                ly += line_h
+                continue
+            else:
+                color = UI_TEXT
+            scr.blit(self.font_xs.render(line, True, color), (pw_r.x + 8, ly))
+            ly += line_h
+
+        scr.set_clip(old_clip)
+        self._scroll_draw("showcase",
+                          pygame.Rect(pw_r.x, pw_r.y + 46, pw, pw_r.h - 46),
+                          content_h - 46)
+
+    def _draw_showcase(self, rect):
+        """Showcase detail: 3D view on the light stage + live telemetry +
+        computed mesh data + spec dossier."""
+        if self.sel_showcase >= len(self.showcase_parts):
+            self._draw_capability(rect)
+            return
+        scr = self.screen
+        sp = self.showcase_parts[self.sel_showcase]
+
+        # --- 3D rendered showcase part on the light stage ---
+        pw = min(410, int(rect.w * 0.32))
+        tele_h = 64
+        render_rect = pygame.Rect(rect.x, rect.y, rect.w - pw - 20,
+                                  rect.h - tele_h)
+        self._render_showcase_part(scr, render_rect, sp)
+
+        # Title bar over the render
+        _dpanel(scr, render_rect.x + 8, render_rect.y + 8,
+                render_rect.w - 16, 28, 230)
+        scr.blit(self.font_sm.render(sp.name, True, UI_ACCENT),
+                 (render_rect.x + 14, render_rect.y + 14))
+        nav = f"[{self.sel_showcase + 1}/{len(self.showcase_parts)}]  </> cycle"
+        scr.blit(self.font_xs.render(nav, True, UI_DIM),
+                 (render_rect.right - 132, render_rect.y + 15))
 
         # Scale indicator
-        if "Atomic Scale" in sp.name or "Nano Scale" in sp.name or "Structural Scale" in sp.name:
-            # Extract zoom from name
+        if any(t in sp.name for t in ("Atomic Scale", "Nano Scale",
+                                      "Structural Scale")):
             zoom_match = ""
             for s in sp.specs[:3]:
                 if "Scale: 1 display unit" in s:
                     zoom_match = s.split("=")[-1].strip()
                     break
             scale_txt = f"ZOOMED {zoom_match}" if zoom_match else "ATOMIC ZOOM"
-            surf.blit(self.font_sm.render(scale_txt, True, C_WARN), (render_rect.x + 14, render_rect.y + 40))
-            surf.blit(self.font_sm.render("Red dot = true scale ref", True, C_ACCENT2),
-                      (render_rect.x + 14, render_rect.y + 56))
+            scr.blit(self.font_xs.render(scale_txt, True, UI_WARN),
+                     (render_rect.x + 14, render_rect.y + 44))
+            scr.blit(self.font_xs.render("red dot = true scale ref",
+                                         True, UI_SEL),
+                     (render_rect.x + 14, render_rect.y + 58))
         elif "100%" in " ".join(sp.specs[:3]):
-            scale_txt = "100% TO SCALE"
-            surf.blit(self.font_sm.render(scale_txt, True, C_OK), (render_rect.x + 14, render_rect.y + 40))
+            scr.blit(self.font_xs.render("100% TO SCALE", True, UI_GOOD),
+                     (render_rect.x + 14, render_rect.y + 44))
         else:
-            scale_txt = "COMPONENT SCALE"
-            surf.blit(self.font_sm.render(scale_txt, True, C_OK), (render_rect.x + 14, render_rect.y + 40))
+            scr.blit(self.font_xs.render("COMPONENT SCALE", True, UI_GOOD),
+                     (render_rect.x + 14, render_rect.y + 44))
 
-        # --- Right side: spec panel with math proof (scrollable) ---
-        px = rect.x + rect.w - pw - 10
-        py = rect.y + 10
-        max_h = rect.h - 40
+        # --- live telemetry strip under the render (mirrors FLIGHT SYSTEMS) ---
+        tele = pygame.Rect(render_rect.x, render_rect.bottom + 4,
+                           render_rect.w, tele_h - 4)
+        _dpanel(scr, *tele, alpha=235)
+        scr.blit(self.font_xs.render("LIVE STATE", True, UI_ACCENT),
+                 (tele.x + 10, tele.y + 6))
+        rows = self._showcase_live(sp)
+        col_w = max(150, (tele.w - 20) // 3)
+        for i, (txt, col) in enumerate(rows):
+            tx = tele.x + 10 + (i % 3) * col_w
+            ty = tele.y + 24 + (i // 3) * 14
+            scr.blit(self.font_xs.render(txt, True, col), (tx, ty))
 
-        # Calculate content height
+        # --- right: scrollable spec dossier (dark) ---
+        pw_r = pygame.Rect(rect.x + rect.w - pw - 10, rect.y + 10,
+                           pw, rect.h - 20)
+        _dpanel(scr, *pw_r, alpha=235)
+        self._scroll_zones["showcase"] = pw_r
         line_h = 15
-        content_h = 40  # header
-        for line in sp.specs:
-            content_h += line_h
-        content_h += 24  # footer
+        # Computed mesh-data header (cached per part)
+        if not hasattr(sp, "_mesh_stats"):
+            nv = sum(len(m.verts) for m in sp.meshes)
+            nf = sum(len(m.faces) for m in sp.meshes)
+            if sp.meshes:
+                allv = np.vstack([np.asarray(m.verts, dtype=float)
+                                  for m in sp.meshes])
+                span = allv.max(axis=0) - allv.min(axis=0)
+            else:
+                span = np.zeros(3)
+            sp._mesh_stats = (len(sp.meshes), nv, nf, span)
+        nm_, nv_, nf_, span_ = sp._mesh_stats
+        head = [f"=== MESH DATA ===",
+                f"meshes {nm_}   verts {nv_}   tris {nf_}",
+                f"span {span_[0]*1000:.0f} x {span_[1]*1000:.0f} x "
+                f"{span_[2]*1000:.0f} model units (zoom varies)",
+                ""]
+        dossier_lines = head + list(sp.specs)
+        content_h = 40 + len(dossier_lines) * line_h + 24
+        old_clip = scr.get_clip()
+        scr.set_clip(pw_r.inflate(-4, -4))
 
-        max_scroll = max(0, content_h - max_h)
-        self.showcase_scroll = max(0, min(self.showcase_scroll, max_scroll))
-        h = min(content_h, max_h)
+        scr.blit(self.font_sm.render("SHOWCASE SPECS", True, UI_ACCENT),
+                 (pw_r.x + 8, pw_r.y + 8))
+        name = sp.name
+        while self.font_xs.size(name)[0] > pw - 20:
+            name = name[:-1]
+        scr.blit(self.font_xs.render(name, True, UI_DIM),
+                 (pw_r.x + 8, pw_r.y + 26))
+        pygame.draw.line(scr, UI_PANEL_HI, (pw_r.x + 8, pw_r.y + 44),
+                         (pw_r.x + pw - 8, pw_r.y + 44), 1)
 
-        _panel(surf, px, py, pw, h, 235)
-        old_clip = surf.get_clip()
-        surf.set_clip(pygame.Rect(px + 2, py + 2, pw - 4, h - 4))
+        kw = ("EMG", "PCM", "Capillary", "Silver", "Spine", "DEA", "STF",
+              "CNT", "Graphene", "Jump", "Ceramic", "UHMWPE", "Armor",
+              "Self-Healing", "Coating", "Thermal", "Compressor", "Combustor",
+              "Turbine", "Bypass", "Thrust", "Vectoring", "Plasma", "Clutch",
+              "RMF", "Ioniser", "Bayonet", "Lobe", "Coupling", "Pod", "Iris",
+              "Vacuum", "Regime", "Propellant", "Water-jet", "Air-MHD",
+              "Shell", "Visor", "Neural", "Life", "Helmet", "O2", "CO2",
+              "Polymer", "Compliant", "Crosslink", "Maxwell", "Energy",
+              "Shear", "Hydrocluster", "Re-entrant", "Negative", "Crystalline",
+              "Tensile", "Ballistic", "Projectile", "Hardness", "Grain",
+              "Aerogel", "Electron", "Lattice", "Orthorhombic", "Specific",
+              "Volume", "Material", "Chain", "Scale", "True-scale", "Foam",
+              "Draw", "Melting", "Above", "At low", "At crit", "CFRP",
+              "Ti-6Al", "Maxon", "Spectra", "Telescoping", "Li-S", "Anode",
+              "Cathode", "Reaction", "Cell", "Cycles", "Hover", "Electrical",
+              "Solar", "Piezo", "Hot-Swap", "During", "Emergency", "EEG",
+              "AI", "Auto-aim", "Defense", "G-limiter", "Eye", "Pupil",
+              "Calibration", "Crypto", "Latency", "Sampling", "Signal",
+              "Gesture", "Stall", "Best", "Deployment", "Tear", "Buckling",
+              "Nodes", "Pivots", "Straps", "Fits", "Lock", "Tubes", "Status",
+              "Individual")
 
-        # Header
-        surf.blit(self.font.render("SHOWCASE SPECS", True, C_ACCENT), (px + 8, py + 8))
-        surf.blit(self.font_sm.render(sp.name, True, C_DIM), (px + 8, py + 28))
-        pygame.draw.line(surf, C_DIM, (px + 8, py + 48), (px + pw - 8, py + 48), 1)
-
-        # Spec lines with scroll
-        ly = py + 54 - self.showcase_scroll
-        for line in sp.specs:
-            if ly > py + h - 10:
+        ly = pw_r.y + 50 - self.scroll["showcase"]
+        for line in dossier_lines:
+            if ly > pw_r.bottom - 10:
                 break
-            if ly + line_h < py + 50:
+            if ly + line_h < pw_r.y + 46:
                 ly += line_h
                 continue
             if line.startswith("==="):
-                color = C_ACCENT
-                surf.blit(self.font_sm.render(line, True, color), (px + 8, ly))
-            elif line.startswith("MATH PROOF"):
-                color = C_OK
-                surf.blit(self.font_sm.render(line, True, color), (px + 8, ly))
-            elif line.endswith("✓"):
-                color = C_OK
-                surf.blit(self.font_sm.render(line, True, color), (px + 8, ly))
+                color = UI_ACCENT
+            elif line.startswith("MATH PROOF") or line.endswith("✓"):
+                color = UI_GOOD
             elif "Proof:" in line or "proof:" in line:
-                color = C_WARN
-                surf.blit(self.font_sm.render(line, True, color), (px + 8, ly))
+                color = UI_WARN
             elif line == "":
-                pass
-            elif any(line.startswith(kw) for kw in ["EMG", "PCM", "Capillary", "Silver", "Spine",
-                                                       "DEA", "STF", "CNT", "Graphene", "Jump",
-                                                       "Ceramic", "UHMWPE", "Armor", "Self-Healing",
-                                                       "Coating", "Thermal", "Compressor", "Combustor",
-                                                       "Turbine", "Bypass", "Thrust", "Vectoring",
-                                                       "Plasma", "Clutch", "RMF", "Ioniser", "Bayonet",
-                                                       "Lobe", "Coupling", "Pod", "Iris", "Vacuum",
-                                                       "Regime", "Propellant", "Water-jet", "Air-MHD",
-                                                       "Shell", "Visor", "Neural", "Life", "Helmet",
-                                                       "O2", "CO2",
-                                                       "Polymer", "Compliant", "Crosslink", "Maxwell",
-                                                       "Energy", "Shear", "Hydrocluster", "Re-entrant",
-                                                       "Negative", "Crystalline", "Tensile", "Ballistic",
-                                                       "Projectile", "Hardness", "Grain", "Aerogel",
-                                                       "Electron", "Lattice", "Orthorhombic", "Specific",
-                                                       "Volume", "Material", "Chain", "Scale",
-                                                       "True-scale", "Foam", "Draw", "Melting",
-                                                       "Above", "At low", "At crit",
-                                                       "CFRP", "Ti-6Al", "Maxon", "Spectra",
-                                                       "Telescoping", "Li-S", "Anode", "Cathode",
-                                                       "Reaction", "Cell", "Cycles", "Hover",
-                                                       "Electrical", "Solar", "Piezo", "Hot-Swap",
-                                                       "During", "Emergency", "EEG", "AI",
-                                                       "Auto-aim", "Defense", "G-limiter", "Eye",
-                                                       "Pupil", "Calibration", "Crypto", "Latency",
-                                                       "Sampling", "Signal", "Gesture", "Stall",
-                                                       "Best", "Deployment", "Tear", "Buckling",
-                                                       "Nodes", "Pivots", "Straps", "Fits",
-                                                       "Lock", "Tubes", "Status", "Individual"]):
-                color = C_ACCENT2
-                surf.blit(self.font_sm.render(line, True, color), (px + 8, ly))
+                ly += line_h
+                continue
+            elif line.startswith(kw):
+                color = UI_SEL
             else:
-                color = C_TEXT
-                surf.blit(self.font_sm.render(line, True, color), (px + 8, ly))
+                color = UI_TEXT
+            scr.blit(self.font_xs.render(line, True, color), (pw_r.x + 8, ly))
             ly += line_h
 
-        surf.set_clip(old_clip)
+        scr.set_clip(old_clip)
+        self._scroll_draw("showcase",
+                          pygame.Rect(pw_r.x, pw_r.y + 46, pw, pw_r.h - 46),
+                          content_h - 46)
 
-    def _draw_controls_bar(self, surf):
-        bar_h = 28
-        y = self.height - bar_h
-        _panel(surf, 0, y, self.width, bar_h, 200)
-        if self.mode == "model":
-            texts = [
-                "TAB:mode  mouse:orbit  wheel:zoom  L:labels  E:explode  X:section  ,/.:isolate",
-                "I:info  U:browser  B:blueprint  0:overview  S:showcase(16)  [/:cycle  ]:cycle  O:export  H:help  F1:instr  ESC:quit",
-            ]
-        elif self.mode == "flight":
-            texts = [
-                "TAB:mode  W/S:pitch  A/D:roll  L/R:yaw  UP/DN:thr  IJKL:vec  SPACE:burn  C:cut  V:hover  Z:alt-hold",
-                "6:wings  [/:env  ]:env  F:fire  T:target  M:scenario  G:defense  J:jump  7:squad  8:chase  9:FPS  R:reset",
-                "B:hover  N:level  H:heat  F2-F12:upgrades  F1:instr  ESC:quit",
-            ]
-        else:
-            texts = ["TAB:mode  1-4:layers  E:explode  L:labels  H:help  F1:instructions  ESC:quit"]
-        max_w = self.width - 16
-        shown = []
-        for t in texts:
-            tw = self.font_sm.size(t)[0]
-            if tw <= max_w:
-                shown.append(t)
+    # ---------- FLIGHT SYSTEMS (Main.py drive tech) ----------
+    def _fsys_fmt(self):
+        """Placeholder values for the FLIGHT_SYS doc lines -- constants from
+        DIMS plus LIVE physics evaluated at suit scale (Main.py math)."""
+        def _n(v):
+            if v != 0 and abs(v) < 0.01:
+                return f"{v:.1e}"
+            return int(round(v)) if abs(v) >= 100 or float(v) == int(v) \
+                else round(v, 2)
+
+        st = self.state
+        pc = st.plasma
+        rho_air = max(st.env_density, 1e-9)
+        fuel_kg = DIMS["fuel_capacity_l"] * DIMS["fuel_density_kg_l"]
+        total_mass = DIMS["ref_weight_kg"] + DIMS["weight_total_kg"] + fuel_kg
+        w_n = total_mass * 9.81
+
+        # Sea-level reference numbers (design point, same as Main.py checks)
+        d_dry = pc.compute_thrust(1.225, 0.0, 1.0, 1.0, afterburner=False)
+        f_dry = d_dry["F"]
+        v_i = math.sqrt(f_dry / (2.0 * 1.225 * pc.clutch_area_m2)) \
+            if f_dry > 0 else 0.0
+        v_phi, f_wave, lam = _traveling_wave_speed(DIMS["turbine_rpm_max"], 1.0)
+        dg = _clutch_coupling(1.225, 0.0, 1.0, DIMS["turbine_rpm_max"],
+                              DIMS["plasma_rmf_b0_t"], DIMS["plasma_clutch_r_m"],
+                              DIMS["plasma_ion_seed"], 1.0)
+        seed_ppm = DIMS["plasma_ion_seed"] * 1e6
+        k_seed = seed_ppm / (seed_ppm + 0.4)
+        jet_kw = d_dry.get("jet_kw", 0.0)
+        p_ion = d_dry.get("p_ion_kw", 0.0)
+
+        # Rotor stress at the suit disc: sigma = rho w^2 r^2 (3+nu)/8
+        w = DIMS["turbine_rpm_max"] * 2.0 * math.pi / 60.0
+        r_disc = DIMS["plasma_disc_d_mm"] * MM / 2.0
+        sigma = 1600.0 * w * w * r_disc * r_disc * (3.0 + 0.3) / 8.0 / 1e6
+
+        # Solar-wind sail at 1 AU
+        q_sw, f_sail = _sail_thrust_n(_SW_N_1AU, _SW_V,
+                                    DIMS["fusion_power_kw"] - 2.0,
+                                    DIMS["plasma_clutch_r_m"])
+
+        # Momentum-theory hover power  P = W v_i / FM (FM ~0.75)
+        hov_kw = w_n * math.sqrt(w_n / (2.0 * 1.225 * pc.clutch_area_m2)) \
+            / 0.75 / 1000.0
+        v_exh = DIMS["plasma_jet_v_ms"]
+        dv = pc.delta_v_ms(st.fuel_kg)
+
+        # Per-pod digital-twin numbers
+        r_m = DIMS["turbine_d_mm"] * MM / 2.0
+        m_disc = 1600.0 * math.pi * r_m * r_m * 4 * MM * 0.62
+        w = DIMS["turbine_rpm_max"] * 2.0 * math.pi / 60.0
+        v_tip = w * r_m
+        sigma_sf = 3.5e9 / max(sigma * 1e6, 1.0)
+        gyro_l = 0.5 * m_disc * r_m * r_m * w * 1000.0   # mN*m*s
+        res_mn = m_disc * 0.0025 * w * 1000.0            # G2.5 residual
+        off_n = 0.18 * m_disc * (0.84 * r_m) * w * w
+        pod_w = (DIMS["fusion_power_kw"] * 1000.0 - 800.0) \
+            / DIMS["turbine_count"]
+        pod_f = f_dry / DIMS["turbine_count"]
+        lobe_mm = r_m * DIMS["plasma_lobe_ratio"] * 1000.0
+
+        # --- Environment matrix: the SAME hardware flown across every
+        # ENVIRONMENTS row (Main.py stress-test / WHY IT FLIES page). ---
+        env_lines = []
+        for env in ENVIRONMENTS:
+            erho, eg, en = env[1], env[2], env[8]
+            ev_ms = (env[9] or 0.0) * 1000.0 or 1.0
+            d_e = pc.compute_thrust(erho, en, max(ev_ms, 1.0), 1.0)
+            f_e = d_e["F"]
+            if eg > 0.01:
+                tw_e = f_e / (total_mass * eg)
+                extra = f"T/W={tw_e:5.2f} " + ("FLIES" if tw_e > 1 else
+                                               "no-hover")
             else:
-                shown.extend(_wrap_text(t, self.font_sm, max_w))
-        line_h = 14
-        total_h = len(shown) * line_h
-        start_y = y + (bar_h - total_h) // 2
-        for i, t in enumerate(shown):
-            surf.blit(self.font_sm.render(t, True, C_DIM), (8, start_y + i * line_h))
-        # Adjust bar height if multi-line
-        if len(shown) > 1:
-            needed = len(shown) * line_h + 6
-            if needed > bar_h:
-                y2 = self.height - needed
-                _panel(surf, 0, y2, self.width, needed, 200)
-                for i, t in enumerate(shown):
-                    surf.blit(self.font_sm.render(t, True, C_DIM), (8, y2 + 3 + i * line_h))
+                extra = "0-g cruise" if f_e > 1e-6 else "drift"
+            env_lines.append(
+                f"  {env[0]:<17s} {d_e['regime']:<14s} F={f_e:8.1f} N  {extra}")
+        env_matrix = "\n".join(env_lines)
 
-    def _draw_help(self, surf):
+        # Service ceiling (air-breathing): F ~ rho^(1/3) -> rho* where F=W,
+        # altitude via rho = rho0 exp(-h/8500)  (Main.py ceiling check)
+        rho_star = 1.225 * (w_n / f_dry) ** 3 if f_dry > 0 else 0.0
+        ceil_km = -8.5 * math.log(max(rho_star, 1e-9) / 1.225) \
+            if rho_star > 0 else 0.0
+
+        # --- EHD real-coupling caps (Main.py "REAL vs IDEAL" page): the
+        # kN figure is the IDEAL actuator-disk ceiling; real ionised-air
+        # coupling is electrohydrodynamic. Three hard caps ---
+        eps0 = 8.854e-12
+        ehd_p_pa = eps0 * (1.0e6 ** 2) / 2.0            # ~4.4 Pa @ 1 MV/m
+        ehd_f_stage = ehd_p_pa * pc.clutch_area_m2      # N per stacked stage
+        ehd_f_kw = 5.0                                  # ion-slip cap N/kW
+        ehd_f_real = ehd_f_kw * max(jet_kw, 0.0)        # honest real-mode F
+        ehd_stages = f_dry / ehd_f_stage if ehd_f_stage > 0 else 0.0
+
+        # Thermal wall: waste heat must radiate (60% conversion -> 40% waste)
+        q_waste = max(jet_kw + p_ion, 1.0) * 0.4 * 1000.0
+        rad_m2 = q_waste / (0.9 * 5.67e-8 * (400.0 ** 4 - 288.0 ** 4))
+
+        return {
+            "disc_mm": _n(DIMS["plasma_disc_d_mm"]),
+            "swap_min": _n(DIMS["pod_lru_swap_min"]),
+            "rpm": _n(DIMS["turbine_rpm_max"]),
+            "seed_ppm": _n(seed_ppm),
+            "lobe": _n(DIMS["plasma_lobe_ratio"]),
+            "clutch_r": _n(DIMS["plasma_clutch_r_m"]),
+            "clutch_area": _n(pc.clutch_area_m2),
+            "fusion": _n(DIMS["fusion_power_kw"]),
+            "fusion_minus": _n(DIMS["fusion_power_kw"] - 0.8),
+            "gimbal": _n(DIMS["plasma_gimbal_deg"]),
+            "pod_life": _n(DIMS["pod_design_life_h"]),
+            "vexh": _n(v_exh / 1000.0),
+            "prop": _n(DIMS["plasma_propellant_kg"]),
+            "fuel_l": _n(DIMS["fuel_capacity_l"]),
+            # live physics
+            "f_dry": _n(f_dry),
+            "v_i": _n(v_i),
+            "mdot": _n(d_dry.get("mdot", 0.0)),
+            "v_phi": _n(v_phi),
+            "sigma": _n(sigma),
+            "zeta": _n(dg["zeta"]),
+            "sync_txt": "synchronous" if dg["zeta"] > 1 else "collisional",
+            "k_seed": round(k_seed, 3),
+            "jet_kw": _n(jet_kw),
+            "p_ion": _n(p_ion),
+            "p_tot": _n(jet_kw + p_ion + 0.8),
+            "w_n": _n(w_n),
+            "tw": round(f_dry / w_n, 2),
+            "g_max": round(f_dry / w_n, 2),
+            "isp": _n(v_exh / 9.81),
+            "dv": _n(dv / 1000.0),
+            "q_sw": f"{q_sw:.1e}",
+            "f_sail": _n(f_sail),
+            "hov_kw": _n(hov_kw),
+            "fp": _n(f_dry / max(jet_kw, 1e-9)),
+            "Rm": _n(dg["Rm"]),
+            # pod digital twin
+            "rotor_g": round(m_disc * 1000.0, 2),
+            "w_rads": _n(w),
+            "v_tip": _n(v_tip),
+            "sigma_sf": _n(sigma_sf),
+            "gyro_l": round(gyro_l, 2),
+            "res_mn": round(res_mn, 1),
+            "off_n": _n(off_n),
+            "b0": _n(DIMS["plasma_rmf_b0_t"]),
+            "lobe_mm": _n(lobe_mm),
+            "pod_w": _n(pod_w),
+            "pod_f": _n(pod_f),
+            # environment matrix + honest-coupling + feasibility
+            "env_matrix": env_matrix,
+            "ceil_km": _n(ceil_km),
+            "ceil_rho": _n(rho_star),
+            "ehd_p_pa": _n(ehd_p_pa),
+            "ehd_f_stage": _n(ehd_f_stage),
+            "ehd_f_kw": _n(ehd_f_kw),
+            "ehd_f_real": _n(ehd_f_real),
+            "ehd_stages": _n(ehd_stages),
+            "rad_m2": _n(rad_m2),
+            "mass_kg": _n(total_mass),
+        }
+
+    def _draw_flight_systems_view(self, rect):
+        """FLIGHT SYSTEMS tab: drive-tech list + 3D render + telemetry +
+        a Main.py INFO_PAGES-style blueprint dossier."""
+        scr = self.screen
+        if self.showcase_parts is None:
+            self.showcase_parts = get_all_showcases()
+        self.sel_flight_sys %= len(FLIGHT_SYS_ITEMS)
+        name, (rkind, rval), doc = FLIGHT_SYS_ITEMS[self.sel_flight_sys]
+
+        # --- left: drive-system list ---
+        _dpanel(scr, 8, TOP_BAR_H + 8, LEFT_PANEL_W - 16,
+                min(rect.h - 16, 60 + len(FLIGHT_SYS_ITEMS) * 20))
+        scr.blit(self.font_sm.render("DRIVE SYSTEMS", True, UI_ACCENT),
+                 (20, TOP_BAR_H + 16))
+        scr.blit(self.font_xs.render(
+            f"{len(FLIGHT_SYS_ITEMS)} systems  |  click / </>", True, UI_DIM),
+            (20, TOP_BAR_H + 30))
+        for i, (iname, _r, _d) in enumerate(FLIGHT_SYS_ITEMS):
+            ry = TOP_BAR_H + 48 + i * 20
+            rr = pygame.Rect(16, ry, LEFT_PANEL_W - 32, 18)
+            self._row_rects.append((rr, "flightsys", i))
+            sel = i == self.sel_flight_sys
+            hov = rr.collidepoint(self.mouse)
+            if sel or hov:
+                pygame.draw.rect(scr, UI_PANEL_HI, rr, border_radius=3)
+            col = UI_SEL if sel else (UI_TEXT if hov else UI_DIM)
+            scr.blit(self.font_xs.render(
+                iname, True, col), (rr.x + 8, ry + 2))
+
+        # --- center: 3D render + live telemetry strip ---
+        pw = min(430, int(rect.w * 0.36))
+        render_rect = pygame.Rect(rect.x + LEFT_PANEL_W, rect.y,
+                                  rect.w - LEFT_PANEL_W - pw - 10, rect.h)
+        tele_h = 64
+        view_rect = pygame.Rect(render_rect.x, render_rect.y,
+                                render_rect.w, render_rect.h - tele_h)
+
+        if rkind == "suit":
+            keys = rval
+            sub = [p for p in self.parts if p.key in keys]
+            sp = Part("fsys_suit", name,
+                      [m for p in sub for m in p.meshes], [], 0, 0, UI_TEXT)
+        elif rkind == "twin":
+            if self._pod_twin is None:
+                self._pod_twin = build_pod_twin()
+            sp = self._pod_twin
+        else:
+            sp = self.showcase_parts[rval % len(self.showcase_parts)]
+        self._render_showcase_part(scr, view_rect, sp)
+
+        # title bar over the render
+        _dpanel(scr, view_rect.x + 8, view_rect.y + 8,
+                view_rect.w - 16, 28, 230)
+        scr.blit(self.font_sm.render(name, True, UI_ACCENT),
+                 (view_rect.x + 14, view_rect.y + 14))
+        nav = f"[{self.sel_flight_sys + 1}/{len(FLIGHT_SYS_ITEMS)}]  </> cycle"
+        scr.blit(self.font_xs.render(nav, True, UI_DIM),
+                 (view_rect.right - 132, view_rect.y + 15))
+
+        # --- live telemetry strip (Main.py style drive readout) ---
+        st = self.state
+        pl = st.plasma
+        tele = pygame.Rect(render_rect.x, view_rect.bottom + 4,
+                           render_rect.w, tele_h - 4)
+        _dpanel(scr, *tele, alpha=235)
+        scr.blit(self.font_xs.render("LIVE DRIVE TELEMETRY", True, UI_ACCENT),
+                 (tele.x + 10, tele.y + 6))
+        cols = [
+            (f"REGIME  {pl.regime.upper()}", UI_GOOD),
+            (f"THRUST {pl.thrust_n:7.0f} N", UI_TEXT),
+            (f"THROTTLE {st.throttle * 100:3.0f}%", UI_TEXT),
+            (f"COUPLING {pl.coupling:.2f}", UI_TEXT),
+            (f"V_EXH {pl.exhaust_v / 1000.0:5.1f} km/s", UI_TEXT),
+            (f"PWR {pl.power_draw_w / 1000.0:5.1f} kW", UI_TEXT),
+            (f"PODS {pl.healthy_frac * 100:3.0f}% ok"
+             f" ({pl.pods_failed} dead)", UI_GOOD if pl.pods_failed == 0
+             else UI_WARN),
+            (f"PROP {pl.propellant_kg:.1f} kg + res {st.fuel_kg:.1f} kg",
+             UI_TEXT),
+            (f"ENV {st.env_name}  rho {st.env_density:.3f} kg/m^3", UI_DIM),
+        ]
+        col_w = max(150, (tele.w - 20) // 3)
+        for i, (txt, col) in enumerate(cols):
+            tx = tele.x + 10 + (i % 3) * col_w
+            ty = tele.y + 24 + (i // 3) * 14
+            scr.blit(self.font_xs.render(txt, True, col), (tx, ty))
+
+        # --- right: blueprint dossier (Main.py INFO_PAGES style) ---
+        pw_r = pygame.Rect(rect.x + rect.w - pw - 10, rect.y + 10,
+                           pw, rect.h - 20)
+        _dpanel(scr, *pw_r, alpha=235)
+        self._scroll_zones["fsys"] = pw_r
+        line_h = 15
+        fmt = self._fsys_fmt()
+        lines = []
+        for ln in doc:
+            s = ln.format(**fmt) if "{" in ln else ln
+            lines.extend(s.split("\n"))
+        content_h = 50 + len(lines) * line_h + 24
+        old_clip = scr.get_clip()
+        scr.set_clip(pw_r.inflate(-4, -4))
+
+        scr.blit(self.font_sm.render("BLUEPRINT // DRIVE TECH", True,
+                                     UI_ACCENT), (pw_r.x + 8, pw_r.y + 8))
+        nm = name
+        while self.font_xs.size(nm)[0] > pw - 20:
+            nm = nm[:-1]
+        scr.blit(self.font_xs.render(nm, True, UI_DIM),
+                 (pw_r.x + 8, pw_r.y + 26))
+        pygame.draw.line(scr, UI_PANEL_HI, (pw_r.x + 8, pw_r.y + 44),
+                         (pw_r.x + pw - 8, pw_r.y + 44), 1)
+
+        ly = pw_r.y + 50 - self.scroll["fsys"]
+        for line in lines:
+            if ly > pw_r.bottom - 10:
+                break
+            if ly + line_h < pw_r.y + 46:
+                ly += line_h
+                continue
+            if line == "":
+                ly += line_h
+                continue
+            if line.rstrip().endswith(":") or line[:2] in (
+                    "1 ", "2 ", "3 ", "4 ", "5 ", "6 "):
+                color = UI_SEL
+            elif line.startswith("  ") and ("=" in line or "->" in line
+                                            or ":" in line):
+                color = UI_ACCENT
+            elif "Proof" in line or "MATH" in line or "CLOSES" in line:
+                color = UI_GOOD
+            else:
+                color = UI_TEXT
+            scr.blit(self.font_xs.render(line, True, color),
+                     (pw_r.x + 8, ly))
+            ly += line_h
+
+        scr.set_clip(old_clip)
+        self._scroll_draw("fsys",
+                          pygame.Rect(pw_r.x, pw_r.y + 46, pw, pw_r.h - 46),
+                          content_h - 46)
+
+    def _draw_help(self):
+        """Modal help overlay (dark), scrolled by self.scroll['help']."""
+        surf = self.screen
         lines = [
-            "FLYSUIT Mjalnor'MV1.17 -- HYBRID COMBAT/SPACE/UNDERSEA/FLIGHT SUIT",
+            "MJOLNIR Mk.VIII ASSAULT ARMOUR -- HYBRID COMBAT/SPACE/UNDERSEA/FLIGHT SUIT",
             "",
-            "MODEL MODE",
+            "TABS (top bar, click or TAB to cycle)",
+            "  MODEL .......... component browser + spec dossier",
+            "  LAYERS ......... wearable layer stack (isolate + dossier)",
+            "  ARMOR .......... ballistic ply makeup + ratings",
+            "  SYSTEMS ........ deep-dive showcases (physics proofs)",
+            "  BLUEPRINT ...... assembly order + build details",
+            "  OVERVIEW ....... aggregate spec sheet",
+            "  FLIGHT SYSTEMS .. Main.py drive tech (plasma clutch)",
+            "  FLIGHT ......... flight simulator",
+            "",
+            "3D VIEWER (MODEL / LAYERS / SYSTEMS)",
             "  Mouse drag L .... orbit camera",
             "  Mouse drag R .... pan",
-            "  Wheel ........... zoom",
-            "  Click part ...... select for info panel",
-            "  1 ............... full assembly view",
-            "  2 ............... exploded view",
-            "  3 ............... assembly sequence",
-            "  I ............... toggle info/about panel (selected part)",
-            "  U ............... toggle part browser (all 14 parts list)",
-            "  B ............... toggle blueprint view (layer stack + assembly order)",
-            "  0 ............... toggle suit overview (weight breakdown + gear inventory + performance)",
+            "  Wheel ........... zoom (or scroll the panel under it)",
+            "  Click part ...... select (part in MODEL, layer in LAYERS)",
             "  L ............... toggle labels",
             "  K ............... toggle auto-rotate",
             "  E ............... toggle exploded",
             "  X ............... toggle section cut",
-            "  , / . ........... cycle part isolation",
-            "  S ............... toggle showcase (16 detailed views)",
-            "  [ / ] ........... cycle showcase items",
-            "  O ............... export OBJ",
+            "  , / . ........... cycle part isolation (MODEL)",
+            "  R ............... reset camera + selection",
+            "  EXPORT OBJ ...... top bar button (or O)",
             "",
             "FLIGHT MODE -- KEYBOARD",
             "  UP/DOWN .......... throttle up/down (hold)",
@@ -18183,6 +21954,7 @@ class App:
             "  N ................ toggle auto-level",
             "  8 ................ toggle chase camera",
             "  9 ................ toggle FPS/debug overlay",
+            "  H ................ heat-signature overlay",
             "",
             "FLIGHT MODE -- GAME",
             "  Fly through RINGS for points (100 pts each, combo multiplier)",
@@ -18205,20 +21977,20 @@ class App:
             "  F1: hover AP  F2: auto-level  F3: auto-land  F4: orbit",
             "  F5: navigate  F6: pitch invert  Y: pulse-glide cycle",
             "",
-            "SUBSYSTEM TOGGLES (model mode F-keys)",
+            "SUIT SUBSYSTEMS (F-keys, viewer tabs)",
             "  F2: stealth camo  F3: vision cycle  F4: grapple fire/release",
             "  F5: grapple winch  F6: parachute  F7/F8: drones launch/recall",
             "  F9: flare  F10: energy shield  F11: tac shield  F12: stun",
             "  SCROLL: beacon  PAUSE: maglev climb  4/5: damage/EMP test",
             "",
-            "ANY MODE",
-            "  TAB .............. switch model/flight/layers",
+            "GLOBAL",
+            "  TAB .............. next tab",
             "  H ................ toggle this help",
             "  F1 ............... toggle instructions",
             "  P ................ pause simulation",
             "  ESC / Q .......... quit",
         ]
-        w = min(480, self.width - 40)
+        w = min(520, self.width - 40)
         line_h = 16
         content_h = len(lines) * line_h + 20
         max_h = self.height - 60
@@ -18226,49 +21998,47 @@ class App:
         x = (self.width - w) // 2
         y = 30
 
-        if not hasattr(self, 'help_scroll'):
-            self.help_scroll = 0
-        max_scroll = max(0, content_h - h)
-        self.help_scroll = max(0, min(self.help_scroll, max_scroll))
+        ms = max(0, content_h - h)
+        self.scroll["help"] = int(clamp(self.scroll["help"], 0, ms))
 
-        _panel(surf, x, y, w, h, 245)
+        _dpanel(surf, x, y, w, h, 245)
         old_clip = surf.get_clip()
         surf.set_clip(pygame.Rect(x + 2, y + 2, w - 4, h - 4))
 
         for i, line in enumerate(lines):
-            ly = y + 10 + i * line_h - self.help_scroll
+            ly = y + 10 + i * line_h - self.scroll["help"]
             if ly < y + 4 or ly > y + h - 4:
                 continue
-            col = C_ACCENT if i == 0 else C_TEXT
+            col = UI_ACCENT if i == 0 else UI_TEXT
             surf.blit(self.font_sm.render(line, True, col), (x + 12, ly))
 
-        # Scroll indicator
-        if max_scroll > 0:
-            sb_x = x + w - 6
+        if ms > 0:
             sb_h = max(20, h * h / content_h)
-            sb_y = y + int(self.help_scroll / max_scroll * (h - sb_h))
-            pygame.draw.rect(surf, (140, 150, 165), (sb_x, sb_y, 4, sb_h))
+            sb_y = y + int(self.scroll["help"] / ms * (h - sb_h))
+            pygame.draw.rect(surf, (140, 150, 165),
+                             (x + w - 6, sb_y, 4, sb_h))
 
         surf.set_clip(old_clip)
 
-    def _draw_instructions(self, surf):
-        """Draw categorized instructions / getting-started guide."""
+    def _draw_instructions(self):
+        """Modal getting-started overlay (dark), scrolled by scroll['instr']."""
+        surf = self.screen
         sections = [
-            ("GETTING STARTED", C_ACCENT, [
-                "1. Start in MODEL mode (default). Click any part to select it.",
-                "2. Press I to see detailed info/about for the selected part.",
-                "3. Press U to browse all 14 parts. Press B for the build blueprint.",
-                "4. Press 0 for suit overview (weight, gear inventory, performance).",
-                "5. Press TAB to switch to FLIGHT mode.",
-                "6. In FLIGHT: hold UP to throttle up, W/S to pitch, A/D to roll, L/R to yaw.",
-                "7. Press SPACE for max throttle + afterburner. Press 6 to deploy wings.",
-                "8. Press Y for the pulse-glide autopilot: the clutch pulses to climb,",
-                "   then the field cuts and the glide membrane carries you -- repeat.",
-                "9. Fly through glowing RINGS for points! Chain them for combo multipliers!",
-                "10. Press F or left-click to fire. Press T to spawn targets.",
-                "11. Press F1 anytime for full key reference. Press ESC to quit.",
+            ("GETTING STARTED", UI_ACCENT, [
+                "1. You start on the MODEL tab. Click any part in the left",
+                "   list or in the 3D view -- the right panel shows its full",
+                "   dossier (materials, sub-components, connectors, build).",
+                "2. Click the LAYERS tab to see the wearable stack: plies 0-5",
+                "   in donning order, with a per-layer dossier.",
+                "3. Click ARMOR for the ballistic ply makeup and ratings.",
+                "4. BLUEPRINT shows assembly order; OVERVIEW the spec sheet.",
+                "5. SYSTEMS holds the deep-dive showcases with math proofs.",
+                "6. Click FLIGHT to fly: UP throttle, W/S pitch, A/D roll,",
+                "   L/R yaw. SPACE burns, 6 deploys wings, Y pulse-glides.",
+                "7. Fly through glowing RINGS for points + combos!",
+                "8. TAB cycles tabs, H is this help, F1 these instructions.",
             ]),
-            ("SUIT DONNING SEQUENCE (in-universe)", C_ACCENT2, [
+            ("SUIT DONNING SEQUENCE (in-universe)", UI_SEL, [
                 "Step 1: Inner suit -- pull on like wetsuit, connect EMG spine snap",
                 "Step 2: Thermal layer -- Dragon Skin over inner suit, under faraday",
                 "Step 3: Faraday shield -- drape over, clamp at spine (power bus connects)",
@@ -18283,15 +22053,21 @@ class App:
                 "Step 12: Neural -- EEG cap under helmet, 30s calibration",
                 "Step 13: Helmet -- seal to neck ring, life support activates",
             ]),
-            ("MODEL MODE -- Inspect the Suit", C_FIBER, [
+            ("MODEL TAB -- Inspect the Suit", UI_ACCENT, [
                 "Mouse drag L: orbit | Mouse drag R: pan | Wheel: zoom",
-                "Click a part to select it for the info panel",
-                "1/2/3: full / exploded / assembly views",
-                "I: info panel | U: part browser | B: blueprint | 0: suit overview",
-                "L: labels | E: explode | X: section cut | ,/.: isolate parts",
-                "O: export OBJ model file",
+                "Click a part in the list or the 3D view to select it",
+                "Right panel scrolls: description, specs, materials,",
+                "  sub-components, dimensions, connectors, performance, build",
+                "L: labels | E: explode | X: section | ,/.: isolate | K: spin",
+                "EXPORT OBJ button (top bar) writes the mesh to disk",
             ]),
-            ("FLIGHT MODE -- Fly the Suit", C_FIBER, [
+            ("LAYERS / ARMOR TABS", UI_ACCENT, [
+                "LAYERS: click a layer row to isolate it in the viewport;",
+                "  the dossier jumps to it. ALL shows the full suit.",
+                "ARMOR: the ply stack is drawn threat-side-up; the dossier",
+                "  explains what each ply does to an incoming round.",
+            ]),
+            ("FLIGHT TAB -- Fly the Suit", UI_ACCENT, [
                 "UP/DOWN: throttle | SPACE: max+afterburner | C: cut | V: hover",
                 "W/S: pitch | A/D: roll | L/R: yaw | IJKL: thrust vector | Z: altitude hold",
                 "Y: pulse-glide autopilot (clutch pulse climb -> membrane glide cycle)",
@@ -18302,47 +22078,37 @@ class App:
                 "G: defense AI | J: 200ft jump | 5: EMP test | 4: damage test",
                 "7: squad member | 8: chase cam (default ON) | 9: FPS | R: reset | B: auto-hover",
             ]),
-            ("SUIT SYSTEMS (F2-F8)", C_ACCENT2, [
-                "F2: cycle visor zoom (1x to 1000x) | F3: night vision | F4: thermal/FLIR",
-                "F5: cycle thermal mode (auto/heat/cool/off) | F6: toggle DEA muscle voltage",
-                "F7: test STF impact stiffening | F8: neural crypto handshake",
-                "HUD shows live status: muscle force, skin temp, BCI intent, life support,",
-                "  power SOC, helmet zoom/comms, frame stress/joint locks",
+            ("SUIT SUBSYSTEMS (F2-F12)", UI_SEL, [
+                "F2: stealth camo  F3: vision mode  F4: grapple fire/release",
+                "F5: grapple winch  F6: parachute  F7/F8: drones launch/recall",
+                "F9: flare  F10: energy shield  F11: tactical shield  F12: stun",
+                "SCROLL LOCK: emergency beacon  PAUSE: maglev climb",
             ]),
-            ("LAYERS MODE -- Cross-section views", C_FIBER, [
-                "1-4: toggle layer visibility | E: explode | L: labels",
-            ]),
-            ("TIPS", C_WARN, [
-                "Press I in any mode to toggle the info panel.",
-                "In MODEL mode, click parts to select -- info panel shows sub-components,",
-                "  materials, connectors, performance metrics, and blueprint notes.",
-                "Press 0 in MODEL mode for full suit overview with weight bars and gear count.",
-                "Press B in MODEL mode for the assembly blueprint with layer stack diagram.",
+            ("TIPS", UI_WARN, [
+                "Every scrollable panel has a draggable scrollbar on its",
+                "  right edge; the wheel scrolls whatever your cursor is over.",
+                "The spec panel shows LIVE DATA for systems the sim tracks",
+                "  (throttle, muscle force, armor damage, fuel, locks...).",
             ]),
         ]
 
-        w = min(520, self.width - 40)
-        content_h = 0
-        for title, col, items in sections:
-            content_h += 22  # section header
-            content_h += len(items) * 16
-            content_h += 10  # gap
-        content_h += 20
+        w = min(560, self.width - 40)
+        content_h = 20
+        for _, _, items in sections:
+            content_h += 22 + len(items) * 16 + 10
         x = (self.width - w) // 2
         y = 20
         h = min(content_h, self.height - 40)
 
-        if not hasattr(self, 'instr_scroll'):
-            self.instr_scroll = 0
-        max_scroll = max(0, content_h - h)
-        self.instr_scroll = max(0, min(self.instr_scroll, max_scroll))
+        ms = max(0, content_h - h)
+        self.scroll["instr"] = int(clamp(self.scroll["instr"], 0, ms))
 
-        _panel(surf, x, y, w, h, 245)
+        _dpanel(surf, x, y, w, h, 245)
 
         old_clip = surf.get_clip()
         surf.set_clip(pygame.Rect(x + 2, y + 2, w - 4, h - 4))
 
-        cy = y + 10 - self.instr_scroll
+        cy = y + 10 - self.scroll["instr"]
         for title, col, items in sections:
             if cy > y + h - 4:
                 break
@@ -18352,23 +22118,24 @@ class App:
             for item in items:
                 if cy > y + h - 4:
                     break
-                for line in _wrap_text(item, self.font_sm, w - 30):
+                for line in self._wrap(item, w - 30, self.font_sm):
                     if cy > y + h - 4:
                         break
                     if cy + 16 >= y + 4:
-                        surf.blit(self.font_sm.render(line, True, C_TEXT), (x + 16, cy))
+                        surf.blit(self.font_sm.render(line, True, UI_TEXT),
+                                  (x + 16, cy))
                     cy += 16
             cy += 8
             if y + 4 < cy < y + h - 4:
-                pygame.draw.line(surf, (160, 168, 180), (x + 8, cy), (x + w - 8, cy), 1)
+                pygame.draw.line(surf, (60, 70, 84), (x + 8, cy),
+                                 (x + w - 8, cy), 1)
             cy += 6
 
-        # Scroll indicator
-        if max_scroll > 0:
-            sb_x = x + w - 6
+        if ms > 0:
             sb_h = max(20, h * h / content_h)
-            sb_y = y + int(self.instr_scroll / max_scroll * (h - sb_h))
-            pygame.draw.rect(surf, (140, 150, 165), (sb_x, sb_y, 4, sb_h))
+            sb_y = y + int(self.scroll["instr"] / ms * (h - sb_h))
+            pygame.draw.rect(surf, (140, 150, 165),
+                             (x + w - 6, sb_y, 4, sb_h))
 
         surf.set_clip(old_clip)
 
@@ -18380,7 +22147,7 @@ class App:
 def main():
     global VISUAL_DETAIL
     ap = argparse.ArgumentParser(
-        description="Flysuit Mjalnor'MV1.17 -- Hybrid Combat/Space/Undersea/Flight Suit")
+        description="MJOLNIR Mk.VIII Assault Armour -- Hybrid Combat/Space/Undersea/Flight Suit")
     ap.add_argument("--selftest", action="store_true", help="headless build + render + physics check")
     ap.add_argument("--feasibility", action="store_true", help="real-world build feasibility report")
     ap.add_argument("--stress-test", action="store_true", help="multi-environment stress test")
@@ -18431,7 +22198,7 @@ def main():
 
     app = App()
     if args.layers:
-        app.mode = "layers"
+        app.mode = "LAYERS"
         app.model_renderer.explode_amt = 0.5
     app.pilot_height = args.pilot_height
     app.pilot_weight = args.pilot_weight

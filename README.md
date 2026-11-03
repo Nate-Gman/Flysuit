@@ -1,19 +1,23 @@
-# FLYSUIT — Mjalnor'MV1.17
+# FLYSUIT — MJOLNIR Mk.VIII ASSAULT ARMOUR
 
 A complete, interactive **3D model + physics simulator** of the
-Mjalnor'MV1.17 hybrid exoskeleton — one suit that operates as a **combat flight
+MJOLNIR Mk.VIII assault armour — one suit that operates as a **combat flight
 suit**, a **space suit**, and a **dive suit**. Every dimension is real (mm / SI)
 and every subsystem is driven by math and physics, not scripted constants.
 
-> One-size-fits-all telescoping frame (optimized for a 6′2″–6′10″ pilot,
-> subfits down to 5′0″; 65–420 lb; the
+> One-size-fits-all telescoping frame (optimized for a 6′4″–6′4.5″ pilot,
+> subfits 5′0″–6′10″; 66–420 lb; the
 > suit mesh itself conforms to the pilot — no tailoring) · **100% scale:**
 > the model's crown-to-ground span equals the pilot height exactly at any
 > size, and the assembled suit adds only ~24 mm of helmet-dome + boot-sole
-> clearance — verified by self-test · 4-layer sealed armor
-> (7.5 mm total) in **accumulative stacking** — each layer sits exactly its
-> thickness above the body; outer shell stands ~7 mm proud, verified by
-> self-test · conformal-wrapped chest/back/ab plates on a smooth elliptical
+> clearance — verified by self-test · **accumulative armor chain**
+> (9.5 mm total stack): a threat-order ply chain — signature suppression →
+> ceramic strike face → SiC tile erosion → graphene-UHMWPE catch → alumina-foam
+> crush → auxetic distribution → DEA-STF stiffen → aramid spall catch —
+> NIJ IV+, ~1.0 M PSI chain defeat, and a Spider-Sense auto-brace that
+> struts a 120 kN warhammer-class strike into the ground (**NEUTRALIZED**;
+> a 600 kN siege blow HOLDS braced+anchored) ·
+> conformal-wrapped chest/back/ab plates on a smooth elliptical
 > shell, flush panel lines, contour detail · 72 flush RMF plasma-clutch pods (25 mm dia coil discs — 30
 > backpack + 12 forearm + 12 calf + 12 thigh + 6 collar ring — bayonet-swap
 > cartridges, iris-sealed in vacuum/underwater, flush-mounted within 1-inch
@@ -67,7 +71,7 @@ the headless report/test modes below run without it.
 |---|---|
 | `python flysuit.py` | Interactive viewer (MODEL / FLIGHT / LAYERS) |
 | `python flysuit.py --selftest` | Headless build + render + full physics/system self-test (must end `ALL TESTS PASSED`) |
-| `python flysuit.py --impact-test` | Ballistic impact absorption table (9 mm → artillery) |
+| `python flysuit.py --impact-test` | Ballistic impact absorption table (9 mm → artillery) + blunt-strike (warhammer-class) braced/unbraced table |
 | `python flysuit.py --stress-test` | Steps the suit through all 11 environments |
 | `python flysuit.py --os-test` | SuitRTOS deep diagnostic (boot, tasks, crypto, BCI) |
 | `python flysuit.py --energy-test` | Directed-energy weapon defense test (laser/plasma/blast) |
@@ -78,17 +82,17 @@ the headless report/test modes below run without it.
 
 Extra flags: `--detail <mult>` (mesh density), `--pilot-height <m>`,
 `--pilot-weight <kg>` — auto-sizes the telescoping frame; inputs are clamped to
-the rated fit envelope (1.52–2.09 m, 29.5–190.5 kg; optimized band
-1.88–2.08 m).
+the rated fit envelope (1.52–2.08 m, 30.0–190.5 kg; optimized band
+1.930–1.943 m).
 
 ### Fit envelope
 
 | Band | Height | Weight | Frame state |
 |---|---|---|---|
-| Rated subfit floor | 1.52 m (5′0″) | 29.5–190.5 kg | torso −184 mm / limb −138 mm retraction |
-| Optimized band | 1.88–2.08 m (6′2″–6′10″) | 29.5–190.5 kg | actuators 0.36–0.65 stroke (max rigidity margin) |
-| Design center | 1.98 m (6′6″) | 79.4 kg reference | actuators mid-stroke |
-| Rated ceiling | 2.09 m (6′10″) | 29.5–190.5 kg | torso +44 mm / limb +33 mm extension |
+| Rated subfit floor | 1.52 m (5′0″) | 30.0–190.5 kg | torso −184 mm / limb −138 mm retraction |
+| Optimized band | 1.930–1.943 m (6′4″–6′4.5″) | 30.0–190.5 kg | actuators near mid-stroke (max rigidity margin) |
+| Design center | 1.9368 m (6′4.25″) | 115.6 kg Spartan reference | actuators mid-stroke |
+| Rated ceiling | 2.08 m (6′10″) | 30.0–190.5 kg | torso +44 mm / limb +33 mm extension |
 
 Travel budget: torso ±355.6 mm, limbs ±254.0 mm telescoping; 64 Ti nodes,
 20 pivots, 14 linear actuators, 24 auto-tensioning straps.
@@ -97,14 +101,29 @@ Travel budget: torso ±355.6 mm, limbs ±254.0 mm telescoping; 64 Ti nodes,
 
 ## Controls (interactive viewer)
 
-**Switch views:** `TAB` cycles MODEL ↔ FLIGHT ↔ LAYERS. `H` help · `F1`
-instructions · `I` info · `P` pause · `O` export OBJ · `ESC`/`Q` quit.
+**Switch views:** `TAB` cycles MODEL ↔ LAYERS ↔ ARMOR ↔ SYSTEMS ↔
+BLUEPRINT ↔ OVERVIEW ↔ FLIGHT SYSTEMS ↔ FLIGHT (or click the top tabs).
+`H` help · `F1` instructions · `I` info · `P` pause · `O` export OBJ ·
+`ESC`/`Q` quit.
+
+**LAYERS** — click the L0–L5 wearable-stack rows (or `[` `]` cycle) to
+isolate a layer; the dossier shows role, donning order, and what it
+guards against.
+
+**ARMOR** — the threat's-eye ply stack: 10 plies in threat order with role
+tags, a live **IMPACT LADDER** (per-ply PSI absorbed on a .50 BMG), live
+threat verdicts (7.62 NATO / 20 mm / 120 kN warhammer unbraced + braced),
+and the full ballistic dossier with per-ply position logic + signature
+control state.
 
 **MODEL** — mouse orbit · wheel zoom · right-drag pan · `1`/`2`/`3` full /
 exploded / assembly · `L` labels · `K` auto-rotate · `E` explode · `X` section
 cut · `,` `.` isolate parts · `U` part browser · `B` blueprint · `0` suit
-overview · `S` showcase (16 detailed component views with math proof) · `[` `]`
-cycle showcase.
+overview · `S` showcase (16 hardware deep-dives + 11 operational capability
+dossiers — jump assist, DefenseAI martial reflex, auto-aim fire control,
+Spider-Sense, stealth, maglev anchor, grapple, dive/space, emergency,
+active defense, VERA co-pilot — each with function + code path + live state) ·
+`[` `]` cycle entries.
 
 **FLIGHT** — `UP`/`DOWN` throttle · `SPACE` max + afterburner · `C` cut ·
 `V` cruise 30% · `W/S` pitch · `A/D` roll · `←/→` yaw · `I/J/K/L` thrust
@@ -114,7 +133,8 @@ glide cycle) · `F1`–`F5` autopilot HOVER/LEVEL/LAND/ORBIT/NAVIGATE ·
 `6` deploy/stow glide membrane · `[` `]` change environment · `8` chase cam ·
 `9` FPS overlay · `H` heat overlay · `R` respawn. Gamepad supported.
 
-**LAYERS** — `1`–`4` toggle the four armor layers · `E` explode · `[` `]` focus.
+**LAYERS tab** — click a layer row to isolate it · `[` `]` cycle layers ·
+`E` explode · dossier lists each layer's protection role.
 
 **Combat / test** — `F` or click fire · `T` spawn target · `U` auto-targets ·
 `M` combat scenario (waves) · `G` defense AI · `J` 200 ft jump (charge, then
@@ -263,7 +283,8 @@ self-test assertion for it.
 
 Build sweep at 3 pilot corners · 16-showcase integration · one-size
 conformance + optimized-band telescoping margins · 100% scale crown-to-ground ·
-T/W, impact absorption (600 k PSI → 158 PSI felt), jump energy, battery
+T/W, impact absorption (.50 BMG 600 k PSI → 0 PSI felt) + blunt-strike
+warhammer (120 kN → braced <20 g NEUTRALIZED), jump energy, battery
 runtime · plasma thrust in air/vacuum/underwater + Mars/Titan · voyage
 endurance + interplanetary destination table · iris-seal regime gating ·
 PART_DB structure + counts vs DIMS + mesh bijection · RTOS tasks, CRC
@@ -273,10 +294,10 @@ narcosis/auto-trim · radiation dose + MMOD + RCS depletion · eshield
 activation/cooldown/sentry · stealth cycle · grapple hold + 500 lb
 line-break physics · parachute mass-scaled descent · thermal soak · EMP
 shielding · self-heal vascular repair · muscle-force jump integration ·
-pulse-glide autopilot cycle · component weight budget (15 items = 23.0 kg
+pulse-glide autopilot cycle · component weight budget (15 items = 25.0 kg
 exactly) · anatomy-basis measurements · performance-spec audit vs live model
-· **DIMS coverage audit** — all 303 spec keys referenced in code ·
-armor-layer stack sum · air-MHD + vacuum-jet energy/momentum conservation ·
+· **DIMS coverage audit** — all 321 spec keys referenced in code ·
+armor-chain stopping sum (7 plies) · air-MHD + vacuum-jet energy/momentum conservation ·
 9 material-property plausibility checks · 10 failure-mode cascades ·
 **voice coverage** — all 33 phrases recognize + dispatch + negative reject ·
 environment table integrity · subsystem status coverage (31) · HUD light
@@ -307,6 +328,8 @@ coverage (27 driven).
 | Induced drag | CDi = CL²/(π·AR·e), Oswald e=0.85, aspect ratio from span²/area |
 | Parasitic drag | D = ½ρv²·Cd·A, environment-specific coefficients; frontal area = ¼ Mosteller BSA of the live pilot |
 | Impact pressure | PSI = (F/A)/6895 (Pa→PSI), F = m·v/t_stop; frame telescoping extends t_stop 20% |
+| Ballistic penetration | Per-ply stopping capacity + back-face leak, propagated in threat order; absorbed = stopped − leaked, summed to ~1.0 M PSI chain defeat |
+| Blunt strike (warhammer) | Momentum-conserving: J = F·t must go somewhere. Per-ply load-cone spread + crush-onset densification + frame bypass; Spider-Sense auto-brace (joints slam + STF rigid + forearm shield + ~30° glancing stance + pod/eshield counter) struts ≤85% of the impulse into the ground (≤90% maglev-anchored) → 120 kN NEUTRALIZED; 600 kN siege → HOLDS anchored |
 | G-load | \|a_total\| / g (full 3-D acceleration vector, not just vertical) |
 | Rotational dynamics | α = τ/I; inertia tensor + moment arm scale with live pilot mass·stature² |
 | Atmosphere | ISA troposphere + stratosphere lapse rate; Mars/Titan/ocean/space models |
@@ -366,22 +389,41 @@ chest_d 0.215 · sole 0.045.
 
 ### Armor stack & materials
 
+The outer shell is a **4.5 mm accumulative ply chain** (threat order):
+signature ply → ceramic strike face → SiC tiles → UHMWPE catch → crush
+zone → spall liner; behind it the auxetic distributor and tripled DEA-STF
+muscle complete the soft stack. Total wearable stack: **9.5 mm**.
+
 | Key | Value |
 |---|---|
 | `inner_thick_mm` | 0.8 (spandex-nylon sensor suit) |
 | `middle_thick_mm` | 2.4 (DEA+STF muscle) |
-| `middle_stop_psi` | 80,000 base |
+| `middle_stop_psi` | 80,000 base (×1.9 when STF-stiffened) |
 | `middle_leak_frac` | 0.06 |
 | `intermediate_thick_mm` | 1.2 (auxetic) |
-| `outer_thick_mm` | 2.5 (graphene-UHMWPE) |
-| `outer_max_psi` | 600,000 |
+| `outer_thick_mm` | 4.5 (accumulative shell chain) |
+| `sig_ply_mm` | 0.10 (RAM ferrite-CNT signature ply) |
+| `strike_face_mm` | 0.50 (alumina-aerogel strike face) |
+| `sic_tile_mm` | 0.40 (SiC tile matrix) |
+| `uhmwpe_ply_mm` | 2.0 (main catch ply) |
+| `crush_zone_mm` | 0.80 (alumina-foam crush zone) |
+| `spall_liner_mm` | 0.40 (aramid spall liner) |
+| `strike_stop_psi` | 60,000 |
+| `sic_stop_psi` | 45,000 |
+| `outer_stop_psi` | 520,000 |
+| `crush_stop_psi` | 70,000 |
+| `spall_stop_psi` | 25,000 |
+| `outer_max_psi` | 1,000,000 (chain defeat) |
 | `outer_nij_level` | IV |
 | `outer_heat_tol_c` | 2,000 |
 | `outer_laser_tol_kw` | 10 |
-| `outer_stop_psi` | 520,000 |
 | `outer_leak_frac` | 0.015 |
 | `faraday_thick_mm` | 0.05 (embedded EMP mesh) |
-| `total_thick_mm` | 7.5 |
+| `total_thick_mm` | 9.5 |
+| `hammer_force_n` | 120,000 (Jiralhanae warhammer reference) |
+| `hammer_face_area_m2` | 0.020 |
+| `hammer_duration_s` | 0.100 |
+| `hammer_swing_mps` | 41.7 (~150 km/h) |
 | `dea_sublayers` | 3 |
 | `dea_contraction_ms` | 20 |
 | `dea_strain_pct` | 50 |
@@ -695,7 +737,7 @@ chest_d 0.215 · sole 0.045.
 | `energy_drain_eff` | 0.35 (Argent-drain coupling) |
 | `blast_att_kpa` | 700 |
 
-### Weight budget (sums to `weight_total_kg` = 23.0 exactly — audited)
+### Weight budget (sums to `weight_total_kg` = 25.0 exactly — audited)
 
 | Item | kg | Item | kg |
 |---|---|---|---|
@@ -704,9 +746,9 @@ chest_d 0.215 · sole 0.045.
 | `weight_faraday_kg` | 0.2 | `weight_thermal_kg` | 0.5 |
 | `weight_fibers_kg` | 1.8 | `weight_power_kg` | 2.2 |
 | `weight_auxetic_kg` | 0.6 | `weight_plasma_kg` | 5.6 |
-| `weight_armor_kg` | 1.5 | `weight_electronics_kg` | 0.4 |
+| `weight_armor_kg` | 3.5 | `weight_electronics_kg` | 0.4 |
 | `weight_helmet_kg` | 1.0 | `weight_enhancements_kg` | 0.8 |
-| `weight_turbines_kg` | 4.3 | **Total** | **23.0** |
+| `weight_turbines_kg` | 4.3 | **Total** | **25.0** |
 
 ### LRU design lives (`lru_design_life_h` — 8 line-replaceable units)
 
